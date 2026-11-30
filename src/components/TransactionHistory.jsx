@@ -1,0 +1,109 @@
+import { formatPaise, formatDateDisplay } from '../../shared/format.js';
+import './TransactionHistory.css';
+
+export default function TransactionHistory({
+  transactions,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+}) {
+  if (!transactions || transactions.length === 0) {
+    return (
+      <div className="card tx-history">
+        <div className="tx-empty">No transactions yet</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="card tx-history">
+      <table className="tx-table" aria-label="Transaction History">
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col" className="tx-num">Previous</th>
+            <th scope="col" className="tx-num">Deduction</th>
+            <th scope="col" className="tx-num">Addition</th>
+            <th scope="col" className="tx-num">New Balance</th>
+            <th scope="col">Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          {transactions.map((tx, index) => {
+            const isOpening = Boolean(tx.isOpening || tx.id === 'OPENING');
+            const description = isOpening
+              ? (tx.description || 'Opening Balance')
+              : (tx.description || '');
+
+            const hasDeduction = typeof tx.deductionPaise === 'number' && tx.deductionPaise > 0;
+            const hasAddition = typeof tx.additionPaise === 'number' && tx.additionPaise > 0;
+            const isNegativeBalance = typeof tx.newBalancePaise === 'number' && tx.newBalancePaise < 0;
+
+            const previousBalanceText = tx.previousBalancePaise != null
+              ? formatPaise(tx.previousBalancePaise)
+              : '—';
+
+            const deductionText = hasDeduction
+              ? formatPaise(tx.deductionPaise)
+              : '—';
+
+            const additionText = hasAddition
+              ? formatPaise(tx.additionPaise)
+              : '—';
+
+            const newBalanceText = tx.newBalancePaise != null
+              ? formatPaise(tx.newBalancePaise)
+              : '—';
+
+            return (
+              <tr
+                key={tx.id || index}
+                className={`tx-row ${isOpening ? 'tx-row--opening' : ''}`}
+              >
+                <td className="tx-cell tx-cell-date" data-label="Date">
+                  {formatDateDisplay(tx.date)}
+                </td>
+                <td className="tx-cell tx-cell-prev tx-num" data-label="Previous">
+                  {previousBalanceText}
+                </td>
+                <td
+                  className={`tx-cell tx-cell-deduction tx-num ${hasDeduction ? 'tx-deduction' : ''}`}
+                  data-label="Deduction"
+                >
+                  {deductionText}
+                </td>
+                <td
+                  className={`tx-cell tx-cell-addition tx-num ${hasAddition ? 'tx-addition' : ''}`}
+                  data-label="Addition"
+                >
+                  {additionText}
+                </td>
+                <td
+                  className={`tx-cell tx-cell-balance tx-balance tx-num ${isNegativeBalance ? 'tx-negative' : ''}`}
+                  data-label="New Balance"
+                >
+                  {newBalanceText}
+                </td>
+                <td className="tx-cell tx-cell-desc" data-label="Description">
+                  {description}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {hasMore && (
+        <button
+          type="button"
+          className="btn tx-load-more"
+          disabled={loadingMore}
+          onClick={onLoadMore}
+        >
+          {loadingMore ? 'Loading…' : 'Load more'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export { TransactionHistory };

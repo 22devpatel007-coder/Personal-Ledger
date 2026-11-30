@@ -1,0 +1,35 @@
+.balance-card {
+  text-align: center;
+  padding: 24px 16px;
+}
+
+.balance-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  opacity: 0.75;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.balance-amount {
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.balance-amount.positive {
+  color: var(--green);
+}
+
+.balance-amount.negative {
+  color: var(--red);
+}
+
+.balance-stale {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text);
+  opacity: 0.75;
+}

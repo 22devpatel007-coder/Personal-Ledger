@@ -1,0 +1,14 @@
+.offline-banner {
+  background: #fff8e6;
+  border: 1px solid #f0d58c;
+  color: #6b4f00;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.offline-banner__time {
+  white-space: nowrap;
+}

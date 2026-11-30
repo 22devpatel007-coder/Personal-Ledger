@@ -1,0 +1,42 @@
+.summary-card {
+  padding: 16px;
+}
+
+.summary-title {
+  margin: 0 0 16px 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.summary-label {
+  font-size: 13px;
+  color: var(--text);
+  opacity: 0.75;
+}
+
+.summary-value {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.summary-value.positive {
+  color: var(--green);
+}
+
+.summary-value.negative {
+  color: var(--red);
+}

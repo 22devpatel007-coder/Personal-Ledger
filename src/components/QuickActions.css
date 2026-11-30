@@ -1,0 +1,25 @@
+.quick-actions__title {
+  margin: 0 0 12px;
+  font-size: 16px;
+  color: var(--navy);
+}
+
+.quick-actions__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.quick-actions__link {
+  text-decoration: none;
+  flex: 1 1 180px;
+}
+
+.quick-actions__pdf {
+  flex: 1 1 180px;
+}
+
+.quick-actions__import {
+  flex: 1 1 180px;
+  min-height: 44px;
+}

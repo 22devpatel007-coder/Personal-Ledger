@@ -1,0 +1,33 @@
+.install-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #eef4fb;
+  border: 1px solid #c9dcf2;
+  color: var(--navy);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.install-hint__text {
+  flex: 1;
+}
+
+.install-hint__dismiss {
+  background: transparent;
+  border: 0;
+  color: var(--navy);
+  font-size: 20px;
+  line-height: 1;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

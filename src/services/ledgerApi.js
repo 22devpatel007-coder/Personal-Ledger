@@ -1,0 +1,175 @@
+try {
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem('ledger.accessKey');
+  }
+} catch {
+  // Ignore storage errors
+}
+
+export class ApiError extends Error {
+  constructor(status, code, message, fields, extra) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    if (fields !== undefined) {
+      this.fields = fields;
+    }
+    if (extra?.sheetUrl !== undefined) {
+      this.sheetUrl = extra.sheetUrl;
+    }
+  }
+}
+
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(fn) {
+  unauthorizedHandler = typeof fn === 'function' ? fn : null;
+}
+
+export function signIn() {
+  window.location.assign('/api/auth/login');
+}
+
+export async function signOut() {
+  return request('/api/auth/logout', {
+    method: 'POST',
+  });
+}
+
+function extractFilename(header) {
+  if (!header || typeof header !== 'string') {
+    return 'Personal-Ledger.pdf';
+  }
+  const encoded = header.match(/filename\*=UTF-8''([^;]+)/i);
+  if (encoded && encoded[1]?.trim()) {
+    try {
+      return decodeURIComponent(encoded[1].trim());
+    } catch {
+      // Ignore URI decode error
+    }
+  }
+  const quoted = header.match(/filename="([^"]+)"/i);
+  if (quoted && quoted[1]?.trim()) {
+    return quoted[1].trim();
+  }
+  const unquoted = header.match(/filename=([^;]+)/i);
+  if (unquoted && unquoted[1]?.trim()) {
+    return unquoted[1].trim().replace(/^["']|["']$/g, '');
+  }
+  return 'Personal-Ledger.pdf';
+}
+
+async function request(path, options = {}) {
+  const { isBlob = false, ...fetchOptions } = options;
+  const method = (fetchOptions.method || 'GET').toUpperCase();
+
+  const headers = {
+    ...(fetchOptions.headers || {}),
+  };
+
+  if (method !== 'GET') {
+    headers['X-Requested-With'] = 'ledger-app';
+  }
+
+  if (fetchOptions.body) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort();
+  }, 15000);
+
+  try {
+    const res = await fetch(path, {
+      ...fetchOptions,
+      credentials: 'same-origin',
+      headers,
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        // Body was not JSON or empty
+      }
+
+      const errObj = data?.error || {};
+
+      if (res.status === 401) {
+        if (typeof unauthorizedHandler === 'function') {
+          try {
+            unauthorizedHandler();
+          } catch {
+            // Ignore handler errors
+          }
+        }
+        throw new ApiError(
+          401,
+          errObj.code || 'UNAUTHORIZED',
+          errObj.message || 'Unauthorized'
+        );
+      }
+
+      throw new ApiError(
+        res.status,
+        errObj.code || 'ERROR',
+        errObj.message || 'Request failed',
+        errObj.fields,
+        errObj.sheetUrl !== undefined ? { sheetUrl: errObj.sheetUrl } : undefined
+      );
+    }
+
+    if (isBlob) {
+      const disposition = res.headers.get('content-disposition');
+      const filename = extractFilename(disposition);
+      const blob = await res.blob();
+      return { blob, filename };
+    }
+
+    return await res.json();
+  } catch (err) {
+    if (err instanceof ApiError) {
+      throw err;
+    }
+    throw new ApiError(0, 'NETWORK', 'Network error');
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+export async function fetchLedger({ limit = 50, beforeRow = null } = {}) {
+  let url = `/api/ledger?limit=${encodeURIComponent(limit)}`;
+  if (beforeRow != null) {
+    url += `&beforeRow=${encodeURIComponent(beforeRow)}`;
+  }
+  return request(url);
+}
+
+export async function setupLedger(openingPaise) {
+  return request('/api/setup-ledger', {
+    method: 'POST',
+    body: JSON.stringify({ openingPaise }),
+  });
+}
+
+export async function saveTransaction(payload) {
+  return request('/api/add-transaction', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function importChunk(payload) {
+  return request('/api/import-transactions', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function downloadPdf() {
+  return request('/api/export-pdf', { isBlob: true });
+}

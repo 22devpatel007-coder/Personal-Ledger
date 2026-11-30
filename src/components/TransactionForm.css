@@ -1,0 +1,68 @@
+.tx-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+
+.tx-form-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tx-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tx-form-field label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.tx-form-field input {
+  min-height: 44px;
+  font-size: 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  outline: none;
+  font-family: inherit;
+  transition: border-color 0.15s ease;
+  width: 100%;
+}
+
+.tx-form-field input:focus {
+  border-color: var(--navy);
+}
+
+.tx-form-field input:disabled {
+  opacity: 0.6;
+  background: var(--bg);
+  cursor: not-allowed;
+}
+
+.disabled-note {
+  font-size: 13px;
+  color: var(--red);
+  text-align: center;
+  padding: 4px 0;
+}
+
+.tx-form button[type="submit"] {
+  width: 100%;
+  min-height: 44px;
+}
+
+@media (max-width: 480px) {
+  .tx-form {
+    padding: 12px;
+    gap: 14px;
+  }
+}

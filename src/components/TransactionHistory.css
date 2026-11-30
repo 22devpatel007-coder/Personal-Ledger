@@ -1,0 +1,163 @@
+.tx-history {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.tx-empty {
+  text-align: center;
+  color: var(--text);
+  opacity: 0.75;
+  padding: 24px 16px;
+  font-size: 15px;
+}
+
+.tx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.tx-table th,
+.tx-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.tx-table th {
+  font-weight: 600;
+  color: var(--text);
+  background-color: var(--bg);
+  white-space: nowrap;
+}
+
+.tx-table th.tx-num,
+.tx-table td.tx-num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tx-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.tx-table tbody tr:hover {
+  background-color: rgba(0, 0, 0, 0.02);
+}
+
+.tx-deduction {
+  color: var(--red);
+}
+
+.tx-addition {
+  color: var(--green);
+}
+
+.tx-balance {
+  font-weight: 600;
+}
+
+.tx-negative {
+  color: var(--red);
+}
+
+.tx-cell-desc {
+  word-break: break-word;
+  max-width: 220px;
+}
+
+.tx-load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+}
+
+@media (max-width: 600px) {
+  .tx-history {
+    padding: 12px;
+    overflow-x: visible;
+  }
+
+  .tx-table,
+  .tx-table thead,
+  .tx-table tbody,
+  .tx-table tr,
+  .tx-table th,
+  .tx-table td {
+    display: block;
+  }
+
+  .tx-table thead {
+    display: none;
+  }
+
+  .tx-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .tx-table tr {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  }
+
+  .tx-table tr:last-child {
+    margin-bottom: 0;
+  }
+
+  .tx-table tr:hover {
+    background: var(--card);
+  }
+
+  .tx-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 6px 0;
+    border: none;
+    border-bottom: 1px dashed var(--border);
+    font-size: 14px;
+    text-align: right;
+    gap: 12px;
+    white-space: normal;
+  }
+
+  .tx-table td:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .tx-table td:first-child {
+    padding-top: 0;
+  }
+
+  .tx-table td::before {
+    content: attr(data-label);
+    font-weight: 500;
+    color: var(--text);
+    opacity: 0.75;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .tx-table th.tx-num,
+  .tx-table td.tx-num {
+    text-align: right;
+    white-space: normal;
+  }
+
+  .tx-cell-desc {
+    max-width: none;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+}
