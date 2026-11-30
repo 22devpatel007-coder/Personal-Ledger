@@ -5,7 +5,8 @@
 
 [build.environment]
   NODE_VERSION = "20"
-
+  SECRETS_SCAN_OMIT_KEYS = "GOOGLE_SHEET_NAME,APP_ORIGIN"
+  
 [dev]
   command = "npm run dev"
   targetPort = 5173
