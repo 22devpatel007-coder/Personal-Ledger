@@ -3,6 +3,7 @@ import {
   signIn,
   setUnauthorizedHandler,
   downloadPdf,
+  downloadCsv,
   importChunk,
 } from './services/ledgerApi.js';
 import { saveBlob } from './utils/download.js';
@@ -10,6 +11,8 @@ import { useLedger } from './hooks/useLedger.js';
 import LockScreen from './components/LockScreen.jsx';
 import SetupScreen from './components/SetupScreen.jsx';
 import ImportPanel from './components/ImportPanel.jsx';
+import EditTransactionModal from './components/EditTransactionModal.jsx';
+import LedgerSwitcher from './components/LedgerSwitcher.jsx';
 import OfflineBanner from './components/OfflineBanner.jsx';
 import BalanceCard from './components/BalanceCard.jsx';
 import TransactionForm from './components/TransactionForm.jsx';
@@ -19,9 +22,35 @@ import QuickActions from './components/QuickActions.jsx';
 import InstallButton from './components/InstallButton.jsx';
 import Toast from './components/Toast.jsx';
 
+function LimitBanner({ limits }) {
+  if (!limits || (!limits.warn && !limits.full)) {
+    return null;
+  }
+  const isFull = Boolean(limits.full);
+  return (
+    <div
+      className="card"
+      role="alert"
+      style={{
+        borderColor: isFull ? 'var(--red)' : '#d97706',
+        background: isFull ? '#fdf2f2' : '#fffbeb',
+        color: isFull ? 'var(--red)' : '#92400e',
+        fontSize: '14px',
+      }}
+    >
+      {isFull
+        ? 'Ledger is full. New entries are blocked. Download CSV and create a new ledger.'
+        : 'This ledger is almost full (80%). Download the CSV now, then create a new ledger with your current balance as the opening balance.'}
+    </div>
+  );
+}
+
 export default function App() {
   const {
     data,
+    limits,
+    ledgers,
+    activeLedgerId,
     status,
     error,
     saving,
@@ -33,14 +62,21 @@ export default function App() {
     loadMore,
     setup,
     save,
+    update,
+    remove,
+    switchLedger,
     signOut,
   } = useLedger();
 
   const [toast, setToast] = useState(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [downloadingCsv, setDownloadingCsv] = useState(false);
   const [creatingLedger, setCreatingLedger] = useState(false);
+  const [creatingNewLedger, setCreatingNewLedger] = useState(false);
+  const [switchingLedger, setSwitchingLedger] = useState(false);
   const [setupError, setSetupError] = useState(null);
   const [showImport, setShowImport] = useState(false);
+  const [editingTx, setEditingTx] = useState(null);
 
   const statusRef = useRef(status);
   statusRef.current = status;
@@ -73,16 +109,21 @@ export default function App() {
 
   const handleSignOut = async () => {
     setShowImport(false);
+    setEditingTx(null);
+    setCreatingNewLedger(false);
     setSetupError(null);
     await signOut();
   };
 
-  const handleSetup = async (openingPaise) => {
+  const handleSetup = async (openingPaise, name) => {
     if (creatingLedger || isOffline) return;
     setCreatingLedger(true);
     setSetupError(null);
     try {
-      await setup(openingPaise);
+      await setup(openingPaise, name);
+      setCreatingNewLedger(false);
+      setShowImport(false);
+      setEditingTx(null);
     } catch (err) {
       if (err?.code === 'SESSION_EXPIRED') {
         setToast({
@@ -94,9 +135,65 @@ export default function App() {
       if (err?.status === 401 || err?.code === 'UNAUTHORIZED') {
         return;
       }
+      if (err?.code === 'LEDGER_LIMIT') {
+        setSetupError('Maximum number of ledgers (20) reached.');
+        setToast({ message: 'Maximum number of ledgers (20) reached.', type: 'error' });
+        return;
+      }
       setSetupError(err?.message || 'Could not create ledger. Please try again.');
     } finally {
       setCreatingLedger(false);
+    }
+  };
+
+  const handleSwitchLedger = async (id) => {
+    if (!id || id === activeLedgerId || switchingLedger || isOffline) return;
+    setSwitchingLedger(true);
+    setShowImport(false);
+    setEditingTx(null);
+    try {
+      await switchLedger(id);
+    } catch (err) {
+      if (err?.code === 'SESSION_EXPIRED') {
+        setToast({
+          message: 'Session expired. Please sign in again.',
+          type: 'error',
+        });
+        return;
+      }
+      if (err?.status !== 401 && err?.code !== 'UNAUTHORIZED') {
+        setToast({
+          message: err?.message || 'Could not switch ledger',
+          type: 'error',
+        });
+      }
+    } finally {
+      setSwitchingLedger(false);
+    }
+  };
+
+  const handleDownloadCsv = async () => {
+    if (downloadingCsv || isOffline) return;
+    setDownloadingCsv(true);
+    try {
+      const { blob, filename } = await downloadCsv();
+      await saveBlob(blob, filename);
+    } catch (err) {
+      if (err?.code === 'SESSION_EXPIRED') {
+        setToast({
+          message: 'Session expired. Please sign in again.',
+          type: 'error',
+        });
+        return;
+      }
+      if (err?.status !== 401 && err?.code !== 'UNAUTHORIZED') {
+        setToast({
+          message: err?.message || 'Could not download CSV',
+          type: 'error',
+        });
+      }
+    } finally {
+      setDownloadingCsv(false);
     }
   };
 
@@ -147,6 +244,11 @@ export default function App() {
       }
       if (err?.status === 429 || err?.code === 'RATE_LIMITED') {
         setToast({ message: 'Too many attempts, try later', type: 'error' });
+      } else if (err?.code === 'LEDGER_FULL') {
+        setToast({
+          message: 'Ledger is full. New entries are blocked. Download CSV and create a new ledger.',
+          type: 'error',
+        });
       } else if (err?.code === 'LEDGER_INCONSISTENT') {
         setToast({
           message: 'Ledger data is inconsistent. Saving is disabled.',
@@ -167,9 +269,71 @@ export default function App() {
     }
   };
 
+  const handleEditError = (err, fallbackMsg) => {
+    if (err?.code === 'SESSION_EXPIRED') {
+      setToast({
+        message: 'Session expired. Please sign in again.',
+        type: 'error',
+      });
+      return;
+    }
+    if (err?.status === 401 || err?.code === 'UNAUTHORIZED') {
+      return;
+    }
+    if (err?.code === 'LEDGER_CHANGED') {
+      setEditingTx(null);
+      setToast({ message: 'Ledger changed, reloaded', type: 'error' });
+    } else if (err?.code === 'EDIT_TOO_LARGE') {
+      setToast({
+        message: 'Too many later rows to edit here. Download CSV and start a new ledger.',
+        type: 'error',
+      });
+    } else if (err?.code === 'LEDGER_INCONSISTENT') {
+      setEditingTx(null);
+      setToast({
+        message: 'Ledger data is inconsistent. Saving is disabled.',
+        type: 'error',
+      });
+    } else if (err?.code === 'VALIDATION_ERROR') {
+      setToast({
+        message: err.message || 'Please check your entries',
+        type: 'error',
+      });
+    } else {
+      setToast({
+        message: err?.message || fallbackMsg,
+        type: 'error',
+      });
+    }
+  };
+
+  const handleUpdate = async (payload) => {
+    try {
+      await update(payload);
+      setEditingTx(null);
+      setToast({ message: 'Transaction updated', type: 'success' });
+    } catch (err) {
+      handleEditError(err, 'Could not update transaction.');
+      throw err;
+    }
+  };
+
+  const handleDelete = async (payload) => {
+    try {
+      await remove(payload);
+      setEditingTx(null);
+      setToast({ message: 'Transaction deleted', type: 'success' });
+    } catch (err) {
+      handleEditError(err, 'Could not delete transaction.');
+      throw err;
+    }
+  };
+
   const integrityFailed = data?.integrity?.ok === false;
   const firstBadRow = data?.integrity?.firstBadRow;
-  const formDisabled = isOffline || integrityFailed;
+  const isLedgerFull = Boolean(limits?.full);
+  const formDisabled = isOffline || integrityFailed || isLedgerFull;
+  const canEdit = status === 'ready' && !isOffline && !integrityFailed;
 
   return (
     <div className="container">
@@ -178,6 +342,7 @@ export default function App() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
           gap: '12px',
           marginBottom: '16px',
         }}
@@ -186,17 +351,41 @@ export default function App() {
           Personal Ledger
         </h1>
         {status !== 'signedOut' && (
-          <button type="button" className="btn" onClick={handleSignOut}>
-            Sign out
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {status !== 'setupRequired' && !creatingNewLedger && ledgers.length > 0 && (
+              <LedgerSwitcher
+                ledgers={ledgers}
+                activeId={activeLedgerId}
+                disabled={isOffline || saving || switchingLedger}
+                onSelect={handleSwitchLedger}
+                onNewLedger={() => {
+                  setSetupError(null);
+                  setCreatingNewLedger(true);
+                }}
+              />
+            )}
+            <button type="button" className="btn" onClick={handleSignOut}>
+              Sign out
+            </button>
+          </div>
         )}
       </header>
 
       {status === 'signedOut' && <LockScreen onSignIn={signIn} error={null} />}
 
-      {status === 'setupRequired' && (
+      {(status === 'setupRequired' || creatingNewLedger) && (
         <SetupScreen
           onSetup={handleSetup}
+          onCreate={handleSetup}
+          onCancel={
+            creatingNewLedger
+              ? () => {
+                  setCreatingNewLedger(false);
+                  setSetupError(null);
+                }
+              : undefined
+          }
+          isNewLedger={creatingNewLedger}
           creating={creatingLedger}
           error={setupError}
           isOffline={isOffline}
@@ -238,7 +427,8 @@ export default function App() {
 
       {status !== 'signedOut' &&
         status !== 'setupRequired' &&
-        status !== 'invalid' && (
+        status !== 'invalid' &&
+        !creatingNewLedger && (
           <>
             <InstallButton />
 
@@ -247,6 +437,8 @@ export default function App() {
               isStale={isStale}
               lastSyncedAt={lastSyncedAt}
             />
+
+            <LimitBanner limits={limits} />
 
             {integrityFailed && (
               <div
@@ -302,15 +494,21 @@ export default function App() {
                   hasMore={data.pageInfo?.hasMore}
                   loadingMore={loadingMore}
                   onLoadMore={loadMore}
+                  canEdit={canEdit}
+                  onEdit={(tx) => setEditingTx(tx)}
+                  onDelete={(tx) => setEditingTx(tx)}
                 />
                 <QuickActions
                   sheetUrl={data.sheetUrl}
                   onDownloadPdf={handleDownloadPdf}
                   downloading={downloadingPdf}
+                  onDownloadCsv={handleDownloadCsv}
+                  downloadingCsv={downloadingCsv}
                   disabled={isOffline}
+                  importDisabled={isLedgerFull}
                   onImportClick={() => setShowImport((v) => !v)}
                 />
-                {showImport && (
+                {showImport && !isLedgerFull && (
                   <ImportPanel
                     lastRow={data.lastRow}
                     previousBalancePaise={data.currentBalancePaise}
@@ -323,6 +521,16 @@ export default function App() {
                       setToast({ message: 'Import complete', type: 'success' });
                     }}
                     onClose={() => setShowImport(false)}
+                  />
+                )}
+                {editingTx && (
+                  <EditTransactionModal
+                    transaction={editingTx}
+                    lastRow={data.lastRow}
+                    saving={saving}
+                    onSave={handleUpdate}
+                    onDelete={handleDelete}
+                    onClose={() => setEditingTx(null)}
                   />
                 )}
               </>

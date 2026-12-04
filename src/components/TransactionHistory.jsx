@@ -6,6 +6,9 @@ export default function TransactionHistory({
   hasMore = false,
   loadingMore = false,
   onLoadMore,
+  canEdit = false,
+  onEdit,
+  onDelete,
 }) {
   if (!transactions || transactions.length === 0) {
     return (
@@ -14,6 +17,10 @@ export default function TransactionHistory({
       </div>
     );
   }
+
+  const showActions = Boolean(
+    canEdit && (typeof onEdit === 'function' || typeof onDelete === 'function'),
+  );
 
   return (
     <div className="card tx-history">
@@ -26,6 +33,9 @@ export default function TransactionHistory({
             <th scope="col" className="tx-num">Addition</th>
             <th scope="col" className="tx-num">New Balance</th>
             <th scope="col">Description</th>
+            {showActions && (
+              <th scope="col" className="tx-actions-col">Actions</th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -87,6 +97,44 @@ export default function TransactionHistory({
                 <td className="tx-cell tx-cell-desc" data-label="Description">
                   {description}
                 </td>
+                {showActions && (
+                  isOpening ? (
+                    <td
+                      className="tx-cell tx-cell-actions tx-cell-actions--empty"
+                      data-label="Actions"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <td className="tx-cell tx-cell-actions" data-label="Actions">
+                      <div className="tx-actions">
+                        {typeof onEdit === 'function' && (
+                          <button
+                            type="button"
+                            className="btn tx-action-btn tx-action-edit"
+                            onClick={() => onEdit(tx)}
+                            aria-label={`Edit transaction ${description || tx.date}`}
+                          >
+                            Edit
+                          </button>
+                        )}
+                        {(typeof onDelete === 'function' || typeof onEdit === 'function') && (
+                          <button
+                            type="button"
+                            className="btn tx-action-btn tx-action-delete"
+                            onClick={() => (
+                              typeof onDelete === 'function'
+                                ? onDelete(tx)
+                                : onEdit(tx, { confirmDelete: true })
+                            )}
+                            aria-label={`Delete transaction ${description || tx.date}`}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  )
+                )}
               </tr>
             );
           })}

@@ -4,6 +4,7 @@ import { resolveLedger } from '../../netlify/functions/utils/googleDrive.js';
 import { readLedgerRows } from '../../netlify/functions/utils/googleSheets.js';
 import { resetConfigForTests } from '../../netlify/functions/utils/config.js';
 import { encryptSession } from '../../netlify/functions/utils/session.js';
+import { HttpError } from '../../netlify/functions/utils/http.js';
 
 vi.mock('../../netlify/functions/utils/googleDrive.js', () => ({
   resolveLedger: vi.fn(),
@@ -195,6 +196,12 @@ describe('POST /api/setup-ledger endpoint', () => {
         nextBeforeRow: null,
       },
       integrity: { ok: true, firstBadRow: null },
+      limits: {
+        rowCount: 0,
+        softLimit: 5000,
+        warn: false,
+        full: false,
+      },
       sheetUrl: `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`,
       fetchedAt: expect.any(String),
     });
@@ -203,12 +210,144 @@ describe('POST /api/setup-ledger endpoint', () => {
       expect.objectContaining({ sheetName: 'Transactions' }),
       expect.objectContaining({ email: 'alice@example.com' }),
       'access-token-123',
-      { create: true, openingPaise: 500000 }
+      { create: true, openingPaise: 500000, name: 'Personal Ledger' }
     );
     expect(readLedgerRows).toHaveBeenCalledWith(
       expect.objectContaining({ sheetName: 'Transactions' }),
       spreadsheetId,
       'access-token-123'
     );
+  });
+
+  it('5. Optional name: validates bad/control-char name -> 400 and trims valid name', async () => {
+    for (const badName of ['', '   ', 'x'.repeat(51), 'Bad\x00Name', 'Bad\nName', 123]) {
+      const request = new Request('http://localhost:8888/api/setup-ledger', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'ledger-app',
+          Cookie: makeSessionCookie(),
+        },
+        body: JSON.stringify({ openingPaise: 100000, name: badName }),
+      });
+      const response = await setupLedgerHandler(request, {});
+      expect(response.status).toBe(400);
+      const body = await response.json();
+      expect(body.error.code).toBe('VALIDATION_ERROR');
+      expect(body.error.fields).toEqual(
+        expect.arrayContaining([expect.objectContaining({ field: 'name' })])
+      );
+    }
+    expect(resolveLedger).not.toHaveBeenCalled();
+
+    const spreadsheetId = 'sheet-named-1234567890';
+    resolveLedger.mockResolvedValueOnce({ spreadsheetId, sidChanged: true });
+    readLedgerRows.mockResolvedValueOnce([
+      {
+        rowNumber: 2,
+        id: 'OPENING',
+        date: '2026-02-01',
+        previousBalancePaise: 0,
+        deductionPaise: 0,
+        additionPaise: 0,
+        newBalancePaise: 100000,
+        description: 'Opening Balance',
+        createdAt: '2026-02-01T00:00:00.000Z',
+        idempotencyKey: '',
+        isOpening: true,
+      },
+    ]);
+
+    const validReq = new Request('http://localhost:8888/api/setup-ledger', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'ledger-app',
+        Cookie: makeSessionCookie(),
+      },
+      body: JSON.stringify({ openingPaise: 100000, name: '  Business Ledger  ' }),
+    });
+    const validRes = await setupLedgerHandler(validReq, {});
+    expect(validRes.status).toBe(200);
+    expect(resolveLedger).toHaveBeenCalledWith(
+      expect.objectContaining({ sheetName: 'Transactions' }),
+      expect.objectContaining({ email: 'alice@example.com' }),
+      'access-token-123',
+      { create: true, openingPaise: 100000, name: 'Business Ledger' }
+    );
+  });
+
+  it('6. Same name resolves existing ledger without creating a second file', async () => {
+    const existingId = 'sheet-existing-1234567890';
+    resolveLedger.mockResolvedValueOnce({
+      spreadsheetId: existingId,
+      sidChanged: false,
+    });
+    readLedgerRows.mockResolvedValueOnce([
+      {
+        rowNumber: 2,
+        id: 'OPENING',
+        date: '2026-02-01',
+        previousBalancePaise: 0,
+        deductionPaise: 0,
+        additionPaise: 0,
+        newBalancePaise: 250000,
+        description: 'Opening Balance',
+        createdAt: '2026-02-01T00:00:00.000Z',
+        idempotencyKey: '',
+        isOpening: true,
+      },
+    ]);
+
+    const request = new Request('http://localhost:8888/api/setup-ledger', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'ledger-app',
+        Cookie: makeSessionCookie({ sid: existingId }),
+      },
+      body: JSON.stringify({ openingPaise: 250000, name: 'Business Ledger' }),
+    });
+    const response = await setupLedgerHandler(request, {});
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('set-cookie')).toBeNull();
+    const body = await response.json();
+    expect(body.success).toBe(true);
+    expect(body.sheetUrl).toBe(`https://docs.google.com/spreadsheets/d/${existingId}/edit`);
+    expect(resolveLedger).toHaveBeenCalledTimes(1);
+    expect(resolveLedger).toHaveBeenCalledWith(
+      expect.objectContaining({ sheetName: 'Transactions' }),
+      expect.objectContaining({ email: 'alice@example.com' }),
+      'access-token-123',
+      { create: true, openingPaise: 250000, name: 'Business Ledger' }
+    );
+  });
+
+  it('7. LEDGER_LIMIT at 20 -> 409 LEDGER_LIMIT', async () => {
+    resolveLedger.mockRejectedValueOnce(
+      new HttpError(409, 'LEDGER_LIMIT', 'Maximum number of ledgers reached')
+    );
+
+    const request = new Request('http://localhost:8888/api/setup-ledger', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'ledger-app',
+        Cookie: makeSessionCookie(),
+      },
+      body: JSON.stringify({ openingPaise: 100000, name: 'Ledger 21' }),
+    });
+    const response = await setupLedgerHandler(request, {});
+
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body).toEqual({
+      success: false,
+      error: {
+        code: 'LEDGER_LIMIT',
+        message: 'Maximum number of ledgers reached',
+      },
+    });
   });
 });

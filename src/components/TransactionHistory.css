@@ -67,6 +67,31 @@
   max-width: 220px;
 }
 
+.tx-actions-col,
+.tx-cell-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.tx-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.tx-action-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+.tx-action-delete {
+  color: var(--red);
+  border-color: var(--red);
+}
+
 .tx-load-more {
   display: flex;
   align-items: center;
@@ -159,5 +184,18 @@
     max-width: none;
     word-break: break-word;
     overflow-wrap: anywhere;
+  }
+
+  .tx-table td.tx-cell-actions {
+    align-items: center;
+  }
+
+  .tx-table td.tx-cell-actions--empty {
+    display: none;
+  }
+
+  .tx-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 }

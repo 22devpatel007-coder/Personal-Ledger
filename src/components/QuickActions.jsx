@@ -4,9 +4,15 @@ export default function QuickActions({
   sheetUrl,
   onDownloadPdf,
   downloading = false,
-  disabled = false,
+  onDownloadCsv,
+  downloadingCsv = false,
+  onOpenImport,
   onImportClick,
+  disabled = false,
+  importDisabled = false,
 }) {
+  const handleImport = onOpenImport || onImportClick;
+
   return (
     <div className="card quick-actions">
       <h3 className="quick-actions__title">Quick Actions</h3>
@@ -31,9 +37,17 @@ export default function QuickActions({
         </button>
         <button
           type="button"
+          className="btn quick-actions__csv"
+          onClick={onDownloadCsv}
+          disabled={disabled || downloadingCsv}
+        >
+          {downloadingCsv ? 'Downloading CSV...' : 'Download CSV'}
+        </button>
+        <button
+          type="button"
           className="btn quick-actions__import"
-          onClick={onImportClick}
-          disabled={disabled}
+          onClick={handleImport}
+          disabled={disabled || importDisabled}
         >
           Import old data
         </button>

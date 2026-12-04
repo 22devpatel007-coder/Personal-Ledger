@@ -1,4 +1,5 @@
 import { MAX_AMOUNT_PAISE } from '../../shared/money.js';
+import { ledgerLimitState } from '../../shared/limits.js';
 import { createHandler } from './utils/handler.js';
 import { HttpError, jsonResponse } from './utils/http.js';
 import { resolveLedger } from './utils/googleDrive.js';
@@ -8,6 +9,7 @@ import {
   computeSummary,
   getCurrentBalance,
   getLastRow,
+  getRowCount,
   paginate,
 } from './utils/ledgerCore.js';
 
@@ -41,9 +43,26 @@ export default createHandler(
       ]);
     }
 
+    let name = 'Personal Ledger';
+    if (body.name !== undefined && body.name !== null) {
+      if (typeof body.name !== 'string') {
+        throw new HttpError(400, 'VALIDATION_ERROR', 'Validation failed', [
+          { field: 'name', message: 'Enter a valid ledger name (1-50 characters)' },
+        ]);
+      }
+      const trimmed = body.name.trim();
+      if (trimmed.length < 1 || trimmed.length > 50 || /[\x00-\x1f\x7f]/.test(trimmed)) {
+        throw new HttpError(400, 'VALIDATION_ERROR', 'Validation failed', [
+          { field: 'name', message: 'Enter a valid ledger name (1-50 characters)' },
+        ]);
+      }
+      name = trimmed;
+    }
+
     const { spreadsheetId, sidChanged } = await resolveLedger(config, session, accessToken, {
       create: true,
       openingPaise,
+      name,
     });
 
     if (sidChanged) {
@@ -74,6 +93,7 @@ export default createHandler(
     const currentBalancePaise = getCurrentBalance(rows);
     const integrity = checkIntegrity(rows);
     const lastRow = getLastRow(rows);
+    const limits = ledgerLimitState(getRowCount(rows));
     const fetchedAt = new Date().toISOString();
 
     return jsonResponse(200, {
@@ -88,6 +108,7 @@ export default createHandler(
       lastRow,
       pageInfo,
       integrity,
+      limits,
       sheetUrl,
       fetchedAt,
     });

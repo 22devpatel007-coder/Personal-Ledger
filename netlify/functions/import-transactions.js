@@ -4,6 +4,7 @@ import { HttpError, jsonResponse } from './utils/http.js';
 import { readFrom, appendRows } from './utils/googleSheets.js';
 import { resolveLedger } from './utils/googleDrive.js';
 import { buildRowValues } from './utils/ledgerCore.js';
+import { ledgerLimitState } from '../../shared/limits.js';
 import { calculateBalance } from '../../shared/money.js';
 import { validateImportChunk } from '../../shared/importRows.js';
 
@@ -68,6 +69,9 @@ export default createHandler({ methods: ['POST'] }, async ({ request, accessToke
 
   // Case 1: Normal append
   if (existingRows.length === 1) {
+    if (ledgerLimitState(Math.max(0, afterRow - 2)).full) {
+      throw new HttpError(409, 'LEDGER_FULL', 'Ledger is full. New entries are blocked.');
+    }
     let prevBalance = existingRows[0].newBalancePaise;
     const createdAt = new Date().toISOString();
     const rowsValues = [];

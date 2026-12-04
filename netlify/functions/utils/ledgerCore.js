@@ -194,6 +194,22 @@ export function getLastRow(rows) {
   return Array.isArray(rows) && rows.length > 0 ? rows[rows.length - 1].rowNumber : 1;
 }
 
+/**
+ * Returns the number of transaction data rows excluding the opening row.
+ */
+export function getRowCount(rows) {
+  return Array.isArray(rows) ? rows.filter(r => !r.isOpening && r.id !== OPENING_ID).length : 0;
+}
+
+/**
+ * Builds a 2D array of sheet row values for all rows starting at `firstChangedRow`.
+ */
+export function buildTailValues(rows, firstChangedRow) {
+  return Array.isArray(rows)
+    ? rows.filter(r => r.rowNumber >= firstChangedRow).map(buildRowValues)
+    : [];
+}
+
 export function paginate(rows, { limit = 50, beforeRow = null } = {}) {
   const safeRows = Array.isArray(rows) ? rows : [];
   const parsedLimit = limit === null || limit === undefined ? NaN : Number(limit);

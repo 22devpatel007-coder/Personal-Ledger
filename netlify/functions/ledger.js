@@ -1,3 +1,4 @@
+import { ledgerLimitState } from '../../shared/limits.js';
 import { createHandler } from './utils/handler.js';
 import { HttpError, jsonResponse } from './utils/http.js';
 import { resolveLedger } from './utils/googleDrive.js';
@@ -7,6 +8,7 @@ import {
   computeSummary,
   getCurrentBalance,
   getLastRow,
+  getRowCount,
   paginate,
 } from './utils/ledgerCore.js';
 
@@ -105,6 +107,7 @@ export default createHandler(
     const currentBalancePaise = getCurrentBalance(rows);
     const integrity = checkIntegrity(rows);
     const lastRow = getLastRow(rows);
+    const limits = ledgerLimitState(getRowCount(rows));
     const sheetUrl = buildSheetUrl(spreadsheetId);
     const fetchedAt = new Date().toISOString();
 
@@ -120,6 +123,7 @@ export default createHandler(
       lastRow,
       pageInfo,
       integrity,
+      limits,
       sheetUrl,
       fetchedAt,
     });

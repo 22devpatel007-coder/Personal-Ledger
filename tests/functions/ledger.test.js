@@ -219,6 +219,12 @@ describe('GET /api/ledger endpoint', () => {
       isOpening: true,
     });
     expect(body.integrity).toEqual({ ok: true, firstBadRow: null });
+    expect(body.limits).toEqual({
+      rowCount: 2,
+      softLimit: 5000,
+      warn: false,
+      full: false,
+    });
     expect(body.sheetUrl).toBe(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`);
     expect(typeof body.fetchedAt).toBe('string');
     expect(Number.isNaN(Date.parse(body.fetchedAt))).toBe(false);
@@ -335,6 +341,41 @@ describe('GET /api/ledger endpoint', () => {
         message: 'Invalid ledger headers',
         sheetUrl: `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`,
       },
+    });
+  });
+
+  it('returns limits.warn === true on first page at 80% (4000 data rows)', async () => {
+    const rows = [
+      sampleRows[0],
+      ...Array.from({ length: 4000 }, (_, i) => ({
+        rowNumber: i + 3,
+        id: `tx-${i + 1}`,
+        date: '2026-01-05',
+        previousBalancePaise: 1000000,
+        deductionPaise: 0,
+        additionPaise: 0,
+        newBalancePaise: 1000000,
+        description: `Item ${i + 1}`,
+        createdAt: '2026-01-05T10:00:00.000Z',
+        idempotencyKey: `idemp-${i + 1}`,
+        isOpening: false,
+      })),
+    ];
+    readLedgerRows.mockResolvedValueOnce(rows);
+
+    const request = new Request('http://localhost:8888/api/ledger', {
+      method: 'GET',
+      headers: { Cookie: buildSessionCookie() },
+    });
+    const response = await ledgerHandler(request, { ip: '127.0.0.1' });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.limits).toEqual({
+      rowCount: 4000,
+      softLimit: 5000,
+      warn: true,
+      full: false,
     });
   });
 });

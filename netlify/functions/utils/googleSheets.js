@@ -285,3 +285,90 @@ export async function initializeLedgerSheet(config, spreadsheetId, openingPaise,
 
   throw new HttpError(409, 'LEDGER_INVALID', 'Ledger sheet already has incompatible content');
 }
+
+/**
+ * Resolves the numeric sheetId for a given tab title, or throws 409 LEDGER_INVALID if missing.
+ */
+export async function getSheetId(accessToken, spreadsheetId, sheetName) {
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+    spreadsheetId
+  )}?fields=sheets.properties`;
+
+  const meta = await googleFetch(url, { method: 'GET' }, accessToken, { allowRetry: true });
+  const sheets = Array.isArray(meta?.sheets) ? meta.sheets : [];
+  const target = sheets.find(s => s?.properties?.title === sheetName);
+  const sheetId = target?.properties?.sheetId;
+
+  if (typeof sheetId === 'number') {
+    return sheetId;
+  }
+
+  throw new HttpError(409, 'LEDGER_INVALID', 'Ledger sheet tab missing');
+}
+
+/**
+ * Atomically deletes a row and/or overwrites a contiguous tail of ledger rows via batchUpdate.
+ * Never retried. Uses userEnteredValue.stringValue / numberValue to preserve RAW formula-safe semantics.
+ */
+export async function writeTail(
+  accessToken,
+  spreadsheetId,
+  { sheetId, firstRow, values = [], deleteRow = null }
+) {
+  const requests = [];
+
+  if (Number.isInteger(deleteRow) && deleteRow >= 3) {
+    requests.push({
+      deleteDimension: {
+        range: {
+          sheetId,
+          dimension: 'ROWS',
+          startIndex: deleteRow - 1,
+          endIndex: deleteRow,
+        },
+      },
+    });
+  }
+
+  if (Array.isArray(values) && values.length > 0) {
+    requests.push({
+      updateCells: {
+        range: {
+          sheetId,
+          startRowIndex: firstRow - 1,
+          endRowIndex: firstRow - 1 + values.length,
+          startColumnIndex: 0,
+          endColumnIndex: 9,
+        },
+        rows: values.map(row => ({
+          values: row.map(cell =>
+            typeof cell === 'number'
+              ? { userEnteredValue: { numberValue: cell } }
+              : { userEnteredValue: { stringValue: String(cell ?? '') } }
+          ),
+        })),
+        fields: 'userEnteredValue',
+      },
+    });
+  }
+
+  if (requests.length === 0) {
+    return { updated: false };
+  }
+
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+    spreadsheetId
+  )}:batchUpdate`;
+
+  await googleFetch(
+    url,
+    {
+      method: 'POST',
+      body: JSON.stringify({ requests }),
+    },
+    accessToken,
+    { allowRetry: false }
+  );
+
+  return { updated: true };
+}

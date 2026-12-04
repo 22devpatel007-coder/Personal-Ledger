@@ -1,5 +1,6 @@
 import { HttpError } from './http.js';
 import { initializeLedgerSheet } from './googleSheets.js';
+import { MAX_LEDGERS } from '../../../shared/limits.js';
 
 const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const REQUEST_TIMEOUT_MS = 6000;
@@ -77,6 +78,26 @@ async function driveFetch(url, options = {}, accessToken, { allowRetry = false }
 }
 
 /**
+ * Lists up to MAX_LEDGERS ledger spreadsheets in Google Drive ordered oldest-first.
+ */
+export async function listLedgers(accessToken) {
+  const params = new URLSearchParams({
+    q: LEDGER_QUERY,
+    orderBy: 'createdTime',
+    pageSize: String(MAX_LEDGERS + 1),
+    fields: 'files(id,name,createdTime)',
+  });
+  const url = `${DRIVE_FILES_URL}?${params.toString()}`;
+  const data = await driveFetch(url, { method: 'GET' }, accessToken, { allowRetry: true });
+  const files = Array.isArray(data?.files) ? data.files : [];
+  return files.slice(0, MAX_LEDGERS).map((f) => ({
+    id: f.id,
+    name: f.name || 'Personal Ledger',
+    createdTime: f.createdTime || '',
+  }));
+}
+
+/**
  * Searches Google Drive for the user's ledger spreadsheet (oldest matching file wins).
  * Returns the spreadsheetId or null if none exists.
  */
@@ -93,17 +114,17 @@ export async function findLedgerSheet(accessToken) {
 }
 
 /**
- * Creates a new Personal Ledger spreadsheet in Google Drive tagged with appProperties.ledger='v1'.
+ * Creates a new ledger spreadsheet in Google Drive tagged with appProperties.ledger='v1'.
  * Never retried on failure.
  */
-export async function createLedgerFile(accessToken) {
+export async function createLedgerFile(accessToken, name = 'Personal Ledger') {
   const url = `${DRIVE_FILES_URL}?fields=id`;
   const data = await driveFetch(
     url,
     {
       method: 'POST',
       body: JSON.stringify({
-        name: 'Personal Ledger',
+        name,
         mimeType: 'application/vnd.google-apps.spreadsheet',
         appProperties: { ledger: 'v1' },
       }),
@@ -126,32 +147,53 @@ export async function resolveLedger(
   config,
   session,
   accessToken,
-  { create = false, openingPaise = 0 } = {}
+  { create = false, openingPaise = 0, name = 'Personal Ledger' } = {}
 ) {
-  const foundId = await findLedgerSheet(accessToken);
+  const ledgers = await listLedgers(accessToken);
 
   if (!create) {
-    if (!foundId) {
-      throw new HttpError(404, 'LEDGER_NOT_FOUND', 'Ledger not found');
+    const match = session?.sid ? ledgers.find((l) => l.id === session.sid) : null;
+    if (match) {
+      return {
+        spreadsheetId: match.id,
+        name: match.name,
+        sidChanged: false,
+        ledgers,
+      };
     }
+    if (ledgers.length > 0) {
+      return {
+        spreadsheetId: ledgers[0].id,
+        name: ledgers[0].name,
+        sidChanged: true,
+        ledgers,
+      };
+    }
+    throw new HttpError(404, 'LEDGER_NOT_FOUND', 'Ledger not found');
+  }
+
+  const targetName =
+    typeof name === 'string' && name.trim() ? name.trim() : 'Personal Ledger';
+  const existing = ledgers.find((l) => l.name === targetName);
+  if (existing) {
+    await initializeLedgerSheet(config, existing.id, openingPaise, accessToken);
     return {
-      spreadsheetId: foundId,
-      sidChanged: foundId !== session?.sid,
+      spreadsheetId: existing.id,
+      name: existing.name,
+      sidChanged: existing.id !== session?.sid,
+      ledgers,
     };
   }
 
-  if (foundId) {
-    await initializeLedgerSheet(config, foundId, openingPaise, accessToken);
-    return {
-      spreadsheetId: foundId,
-      sidChanged: foundId !== session?.sid,
-    };
+  if (ledgers.length >= MAX_LEDGERS) {
+    throw new HttpError(409, 'LEDGER_LIMIT', 'Maximum number of ledgers reached');
   }
 
-  const newId = await createLedgerFile(accessToken);
+  const newId = await createLedgerFile(accessToken, targetName);
   await initializeLedgerSheet(config, newId, openingPaise, accessToken);
   return {
     spreadsheetId: newId,
+    name: targetName,
     sidChanged: true,
   };
 }

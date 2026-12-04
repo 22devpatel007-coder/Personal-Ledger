@@ -37,9 +37,9 @@ export async function signOut() {
   });
 }
 
-function extractFilename(header) {
+function extractFilename(header, fallback = 'Personal-Ledger.pdf') {
   if (!header || typeof header !== 'string') {
-    return 'Personal-Ledger.pdf';
+    return fallback;
   }
   const encoded = header.match(/filename\*=UTF-8''([^;]+)/i);
   if (encoded && encoded[1]?.trim()) {
@@ -57,11 +57,11 @@ function extractFilename(header) {
   if (unquoted && unquoted[1]?.trim()) {
     return unquoted[1].trim().replace(/^["']|["']$/g, '');
   }
-  return 'Personal-Ledger.pdf';
+  return fallback;
 }
 
 async function request(path, options = {}) {
-  const { isBlob = false, ...fetchOptions } = options;
+  const { isBlob = false, defaultFilename = 'Personal-Ledger.pdf', ...fetchOptions } = options;
   const method = (fetchOptions.method || 'GET').toUpperCase();
 
   const headers = {
@@ -125,7 +125,7 @@ async function request(path, options = {}) {
 
     if (isBlob) {
       const disposition = res.headers.get('content-disposition');
-      const filename = extractFilename(disposition);
+      const filename = extractFilename(disposition, defaultFilename);
       const blob = await res.blob();
       return { blob, filename };
     }
@@ -149,15 +149,30 @@ export async function fetchLedger({ limit = 50, beforeRow = null } = {}) {
   return request(url);
 }
 
-export async function setupLedger(openingPaise) {
+export async function setupLedger(openingPaise, name) {
+  const payload = name !== undefined ? { openingPaise, name } : { openingPaise };
   return request('/api/setup-ledger', {
     method: 'POST',
-    body: JSON.stringify({ openingPaise }),
+    body: JSON.stringify(payload),
   });
 }
 
 export async function saveTransaction(payload) {
   return request('/api/add-transaction', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateTransaction(payload) {
+  return request('/api/update-transaction', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteTransaction(payload) {
+  return request('/api/delete-transaction', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -170,6 +185,21 @@ export async function importChunk(payload) {
   });
 }
 
+export async function listLedgers() {
+  return request('/api/ledgers');
+}
+
+export async function selectLedger(id) {
+  return request('/api/select-ledger', {
+    method: 'POST',
+    body: JSON.stringify({ id }),
+  });
+}
+
 export async function downloadPdf() {
-  return request('/api/export-pdf', { isBlob: true });
+  return request('/api/export-pdf', { isBlob: true, defaultFilename: 'Personal-Ledger.pdf' });
+}
+
+export async function downloadCsv() {
+  return request('/api/export-csv', { isBlob: true, defaultFilename: 'Personal-Ledger.csv' });
 }

@@ -1,0 +1,169 @@
+.edit-tx-backdrop {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(18, 38, 63, 0.55);
+  overflow-y: auto;
+}
+
+.edit-tx-dialog {
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  box-shadow: 0 12px 32px rgba(18, 38, 63, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.edit-tx-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.edit-tx-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--navy);
+}
+
+.edit-tx-close-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  line-height: 1;
+}
+
+.edit-tx-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.edit-tx-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.edit-tx-field label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.edit-tx-field input {
+  min-height: 44px;
+  font-size: 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  outline: none;
+  font-family: inherit;
+  transition: border-color 0.15s ease;
+  width: 100%;
+}
+
+.edit-tx-field input:focus {
+  border-color: var(--navy);
+}
+
+.edit-tx-field input:disabled {
+  opacity: 0.6;
+  background: var(--bg);
+  cursor: not-allowed;
+}
+
+.edit-tx-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.edit-tx-save-btn {
+  flex: 1;
+  min-height: 44px;
+}
+
+.edit-tx-cancel-btn {
+  min-height: 44px;
+}
+
+.edit-tx-danger-zone {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.edit-tx-delete-btn {
+  width: 100%;
+  min-height: 44px;
+  color: var(--red);
+  border-color: var(--red);
+  background: var(--card);
+}
+
+.edit-tx-delete-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--red);
+  border-radius: 6px;
+  background: rgba(192, 57, 43, 0.05);
+}
+
+.edit-tx-delete-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--red);
+  font-weight: 500;
+}
+
+.edit-tx-delete-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.edit-tx-delete-actions .btn {
+  flex: 1;
+  min-height: 44px;
+}
+
+.edit-tx-confirm-delete-btn {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+
+@media (max-width: 480px) {
+  .edit-tx-backdrop {
+    padding: 12px;
+  }
+
+  .edit-tx-dialog {
+    padding: 12px;
+    gap: 14px;
+    max-height: calc(100vh - 24px);
+  }
+
+  .edit-tx-form {
+    gap: 14px;
+  }
+}

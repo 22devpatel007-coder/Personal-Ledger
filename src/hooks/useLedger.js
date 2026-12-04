@@ -1,9 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
+  deleteTransaction,
   fetchLedger,
+  listLedgers,
   saveTransaction,
+  selectLedger,
   setupLedger,
   signOut as apiSignOut,
+  updateTransaction,
 } from '../services/ledgerApi.js';
 
 const SNAPSHOT_KEY = 'ledger.snapshot';
@@ -23,12 +27,12 @@ function loadSnapshot() {
   }
 }
 
-function saveSnapshot(sub, data, syncedAt) {
+function saveSnapshot(sub, ledgerId, data, syncedAt) {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(
         SNAPSHOT_KEY,
-        JSON.stringify({ sub: sub || '', data, syncedAt })
+        JSON.stringify({ sub: sub || '', ledgerId: ledgerId || '', data, syncedAt })
       );
     }
   } catch {
@@ -50,6 +54,12 @@ function getSnapshotSub(res) {
   return res?.sub || res?.user?.email || '';
 }
 
+function getLedgerIdFromUrl(sheetUrl) {
+  if (typeof sheetUrl !== 'string') return '';
+  const match = sheetUrl.match(/\/spreadsheets\/d\/([A-Za-z0-9_-]+)/);
+  return match ? match[1] : '';
+}
+
 export function useLedger() {
   const [snapshot] = useState(() => loadSnapshot());
 
@@ -58,6 +68,8 @@ export function useLedger() {
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [ledgers, setLedgers] = useState([]);
+  const [activeLedgerId, setActiveLedgerId] = useState(() => snapshot?.ledgerId || null);
   const [isOffline, setIsOffline] = useState(() => {
     if (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') {
       return !navigator.onLine;
@@ -70,18 +82,39 @@ export function useLedger() {
   const dataRef = useRef(snapshot?.data ?? null);
   const loadingMoreRef = useRef(false);
 
+  const refreshLedgers = useCallback(async (fallbackId = null) => {
+    try {
+      const res = await listLedgers();
+      if (Array.isArray(res?.ledgers)) {
+        setLedgers(res.ledgers);
+      }
+      if (res?.activeId !== undefined) {
+        setActiveLedgerId(res.activeId || fallbackId || null);
+      } else if (fallbackId) {
+        setActiveLedgerId(fallbackId);
+      }
+    } catch {
+      // Best-effort ledger list refresh
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
     try {
       const res = await fetchLedger({ limit: 50 });
       const syncedAt = res?.fetchedAt || new Date().toISOString();
       const sub = getSnapshotSub(res);
+      const ledgerId = getLedgerIdFromUrl(res?.sheetUrl);
       dataRef.current = res;
       setData(res);
+      if (ledgerId) {
+        setActiveLedgerId(ledgerId);
+      }
       setLastSyncedAt(syncedAt);
       setIsStale(false);
       setStatus('ready');
       setError(null);
-      saveSnapshot(sub, res, syncedAt);
+      saveSnapshot(sub, ledgerId, res, syncedAt);
+      refreshLedgers(ledgerId);
       return res;
     } catch (err) {
       setError(err);
@@ -115,7 +148,7 @@ export function useLedger() {
         setStatus('error');
       }
     }
-  }, []);
+  }, [refreshLedgers]);
 
   const loadMore = useCallback(async () => {
     const current = dataRef.current;
@@ -147,21 +180,29 @@ export function useLedger() {
       loadingMoreRef.current = false;
       setLoadingMore(false);
     }
-  }, []);
+  }, [refreshLedgers]);
 
-  const setup = useCallback(async (openingPaise) => {
-    const res = await setupLedger(openingPaise);
-    const syncedAt = res?.fetchedAt || new Date().toISOString();
-    const sub = getSnapshotSub(res);
-    dataRef.current = res;
-    setData(res);
-    setLastSyncedAt(syncedAt);
-    setIsStale(false);
-    setStatus('ready');
-    setError(null);
-    saveSnapshot(sub, res, syncedAt);
-    return res;
-  }, []);
+  const setup = useCallback(
+    async (openingPaise, name) => {
+      const res = await setupLedger(openingPaise, name);
+      const syncedAt = res?.fetchedAt || new Date().toISOString();
+      const sub = getSnapshotSub(res);
+      const ledgerId = getLedgerIdFromUrl(res?.sheetUrl);
+      dataRef.current = res;
+      setData(res);
+      if (ledgerId) {
+        setActiveLedgerId(ledgerId);
+      }
+      setLastSyncedAt(syncedAt);
+      setIsStale(false);
+      setStatus('ready');
+      setError(null);
+      saveSnapshot(sub, ledgerId, res, syncedAt);
+      refreshLedgers(ledgerId);
+      return res;
+    },
+    [refreshLedgers]
+  );
 
   const save = useCallback(
     async (payload) => {
@@ -173,6 +214,57 @@ export function useLedger() {
       } finally {
         setSaving(false);
       }
+    },
+    [refresh]
+  );
+
+  const update = useCallback(
+    async (payload) => {
+      setSaving(true);
+      try {
+        const res = await updateTransaction(payload);
+        await refresh();
+        return res;
+      } catch (err) {
+        if (err?.code === 'LEDGER_CHANGED') {
+          await refresh();
+        }
+        throw err;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [refresh]
+  );
+
+  const remove = useCallback(
+    async (payload) => {
+      setSaving(true);
+      try {
+        const res = await deleteTransaction(payload);
+        await refresh();
+        return res;
+      } catch (err) {
+        if (err?.code === 'LEDGER_CHANGED') {
+          await refresh();
+        }
+        throw err;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [refresh]
+  );
+
+  const switchLedger = useCallback(
+    async (id) => {
+      const res = await selectLedger(id);
+      if (Array.isArray(res?.ledgers)) {
+        setLedgers(res.ledgers);
+      }
+      setActiveLedgerId(res?.activeId || id);
+      await refresh();
+      return res;
     },
     [refresh]
   );
@@ -189,7 +281,7 @@ export function useLedger() {
       setError(null);
       setStatus('signedOut');
     }
-  }, []);
+  }, [refreshLedgers]);
 
   useEffect(() => {
     refresh();
@@ -216,6 +308,9 @@ export function useLedger() {
 
   return {
     data,
+    limits: data?.limits ?? null,
+    ledgers,
+    activeLedgerId,
     status,
     error,
     saving,
@@ -227,6 +322,9 @@ export function useLedger() {
     loadMore,
     setup,
     save,
+    update,
+    remove,
+    switchLedger,
     signOut,
   };
 }

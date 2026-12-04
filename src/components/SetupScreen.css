@@ -64,7 +64,14 @@
   margin: 0;
 }
 
-.setup-screen__submit {
+.setup-screen__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.setup-screen__submit,
+.setup-screen__cancel {
   width: 100%;
   min-height: 44px;
   font-weight: 600;

@@ -5,6 +5,7 @@ import { resolveLedger } from '../../netlify/functions/utils/googleDrive.js';
 import { resetConfigForTests } from '../../netlify/functions/utils/config.js';
 import { encryptSession } from '../../netlify/functions/utils/session.js';
 import { HttpError } from '../../netlify/functions/utils/http.js';
+import { LEDGER_SOFT_LIMIT_ROWS } from '../../shared/limits.js';
 
 vi.mock('../../netlify/functions/utils/googleSheets.js', () => ({
   readLedgerRows: vi.fn(),
@@ -617,5 +618,58 @@ describe('POST /api/add-transaction endpoint', () => {
     expect(bodyStr).not.toContain('client-secret-xyz');
     expect(bodyStr).not.toContain(SESSION_SECRET);
     expect(bodyStr.toLowerCase()).not.toContain('token');
+  });
+
+  it('14. LEDGER_FULL (409) blocks new transaction when at LEDGER_SOFT_LIMIT_ROWS (5000 data rows)', async () => {
+    const openingRow = {
+      rowNumber: 2,
+      id: 'OPENING',
+      date: '2026-01-01',
+      previousBalancePaise: 0,
+      deductionPaise: 0,
+      additionPaise: 0,
+      newBalancePaise: 1000000,
+      description: 'Opening Balance',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      idempotencyKey: '',
+      isOpening: true,
+    };
+    const dataRows = Array.from({ length: LEDGER_SOFT_LIMIT_ROWS }, (_, i) => ({
+      rowNumber: i + 3,
+      id: `tx-${i + 1}`,
+      date: '2026-01-05',
+      previousBalancePaise: 1000000,
+      deductionPaise: 0,
+      additionPaise: 0,
+      newBalancePaise: 1000000,
+      description: `Item ${i + 1}`,
+      createdAt: '2026-01-05T10:00:00.000Z',
+      idempotencyKey: `idemp-existing-${i + 1}`,
+      isOpening: false,
+    }));
+    readLedgerRows.mockResolvedValueOnce([openingRow, ...dataRows]);
+
+    const payload = {
+      date: '2026-02-01',
+      deductionPaise: 5000,
+      additionPaise: 0,
+      description: 'Blocked entry',
+      idempotencyKey: 'idemp-key-blocked-123',
+    };
+    const request = new Request('http://localhost:8888/api/add-transaction', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'ledger-app',
+        Cookie: makeSessionCookie(),
+      },
+      body: JSON.stringify(payload),
+    });
+    const response = await addTransactionHandler(request, { ip: '127.0.0.1' });
+
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body.error.code).toBe('LEDGER_FULL');
+    expect(appendRow).not.toHaveBeenCalled();
   });
 });

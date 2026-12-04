@@ -5,6 +5,8 @@ import {
   appendRows,
   appendRow,
   initializeLedgerSheet,
+  getSheetId,
+  writeTail,
 } from './googleSheets.js';
 import { HEADERS, OPENING_ID } from './ledgerCore.js';
 import { HttpError } from './http.js';
@@ -487,6 +489,221 @@ describe('googleSheets', () => {
         });
 
       await expect(initializeLedgerSheet(config, 'sid-6', 1000, accessToken)).resolves.toBeUndefined();
+    });
+  });
+
+  describe('getSheetId', () => {
+    it('returns numeric sheetId when tab exists', async () => {
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          sheets: [
+            { properties: { sheetId: 0, title: 'Other' } },
+            { properties: { sheetId: 12345, title: 'Transactions' } },
+          ],
+        }),
+      });
+
+      const sheetId = await getSheetId(accessToken, 'sid-1', 'Transactions');
+      expect(sheetId).toBe(12345);
+
+      const [calledUrl, calledInit] = fetchMock.mock.calls[0];
+      expect(calledUrl).toBe(
+        'https://sheets.googleapis.com/v4/spreadsheets/sid-1?fields=sheets.properties'
+      );
+      expect(calledInit.method).toBe('GET');
+      expect(calledInit.headers.Authorization).toBe(`Bearer ${accessToken}`);
+    });
+
+    it('throws 409 LEDGER_INVALID when tab is missing', async () => {
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          sheets: [{ properties: { sheetId: 0, title: 'Sheet1' } }],
+        }),
+      });
+
+      await expect(getSheetId(accessToken, 'sid-1', 'Transactions')).rejects.toMatchObject({
+        status: 409,
+        code: 'LEDGER_INVALID',
+      });
+    });
+  });
+
+  describe('writeTail', () => {
+    it('sends updateCells with userEnteredValue and formula-safe stringValue / numberValue for edit', async () => {
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+      });
+
+      const values = [
+        ['tx-1', '2026-02-02', 1000, 100, 0, 900, '=1+1', '2026-02-02T10:00:00.000Z', 'k1'],
+        ['tx-2', '2026-02-03', 900, 0, 50, 950, 'Note', '2026-02-03T10:00:00.000Z', null],
+      ];
+
+      const result = await writeTail(accessToken, 'sid-edit', {
+        sheetId: 42,
+        firstRow: 3,
+        values,
+      });
+
+      expect(result).toEqual({ updated: true });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      const [calledUrl, calledInit] = fetchMock.mock.calls[0];
+      expect(calledUrl).toBe('https://sheets.googleapis.com/v4/spreadsheets/sid-edit:batchUpdate');
+      expect(calledInit.method).toBe('POST');
+
+      const body = JSON.parse(calledInit.body);
+      expect(body).toEqual({
+        requests: [
+          {
+            updateCells: {
+              range: {
+                sheetId: 42,
+                startRowIndex: 2,
+                endRowIndex: 4,
+                startColumnIndex: 0,
+                endColumnIndex: 9,
+              },
+              rows: [
+                {
+                  values: [
+                    { userEnteredValue: { stringValue: 'tx-1' } },
+                    { userEnteredValue: { stringValue: '2026-02-02' } },
+                    { userEnteredValue: { numberValue: 1000 } },
+                    { userEnteredValue: { numberValue: 100 } },
+                    { userEnteredValue: { numberValue: 0 } },
+                    { userEnteredValue: { numberValue: 900 } },
+                    { userEnteredValue: { stringValue: '=1+1' } },
+                    { userEnteredValue: { stringValue: '2026-02-02T10:00:00.000Z' } },
+                    { userEnteredValue: { stringValue: 'k1' } },
+                  ],
+                },
+                {
+                  values: [
+                    { userEnteredValue: { stringValue: 'tx-2' } },
+                    { userEnteredValue: { stringValue: '2026-02-03' } },
+                    { userEnteredValue: { numberValue: 900 } },
+                    { userEnteredValue: { numberValue: 0 } },
+                    { userEnteredValue: { numberValue: 50 } },
+                    { userEnteredValue: { numberValue: 950 } },
+                    { userEnteredValue: { stringValue: 'Note' } },
+                    { userEnteredValue: { stringValue: '2026-02-03T10:00:00.000Z' } },
+                    { userEnteredValue: { stringValue: '' } },
+                  ],
+                },
+              ],
+              fields: 'userEnteredValue',
+            },
+          },
+        ],
+      });
+    });
+
+    it('sends deleteDimension before updateCells when deleteRow and values are both provided', async () => {
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+      });
+
+      const values = [
+        ['tx-2', '2026-02-03', 1000, 0, 50, 1050, 'Shifted', '2026-02-03T10:00:00.000Z', 'k2'],
+      ];
+
+      const result = await writeTail(accessToken, 'sid-del', {
+        sheetId: 7,
+        firstRow: 3,
+        values,
+        deleteRow: 3,
+      });
+
+      expect(result).toEqual({ updated: true });
+
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.requests).toHaveLength(2);
+      expect(body.requests[0]).toEqual({
+        deleteDimension: {
+          range: {
+            sheetId: 7,
+            dimension: 'ROWS',
+            startIndex: 2,
+            endIndex: 3,
+          },
+        },
+      });
+      expect(body.requests[1].updateCells.range).toEqual({
+        sheetId: 7,
+        startRowIndex: 2,
+        endRowIndex: 3,
+        startColumnIndex: 0,
+        endColumnIndex: 9,
+      });
+    });
+
+    it('sends only deleteDimension when deleting the last row with empty values', async () => {
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+      });
+
+      const result = await writeTail(accessToken, 'sid-del-last', {
+        sheetId: 7,
+        firstRow: 5,
+        values: [],
+        deleteRow: 5,
+      });
+
+      expect(result).toEqual({ updated: true });
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body).toEqual({
+        requests: [
+          {
+            deleteDimension: {
+              range: {
+                sheetId: 7,
+                dimension: 'ROWS',
+                startIndex: 4,
+                endIndex: 5,
+              },
+            },
+          },
+        ],
+      });
+    });
+
+    it('returns { updated: false } without calling fetch when there are no requests', async () => {
+      const result = await writeTail(accessToken, 'sid-noop', {
+        sheetId: 7,
+        firstRow: 3,
+        values: [],
+        deleteRow: null,
+      });
+
+      expect(result).toEqual({ updated: false });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('does NOT retry on 5xx and throws SHEETS_ERROR', async () => {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 503 });
+
+      await expect(
+        writeTail(accessToken, 'sid-err', {
+          sheetId: 7,
+          firstRow: 3,
+          values: [['tx-1', '2026-02-02', 0, 0, 0, 0, 'Test', '2026-02-02T10:00:00.000Z', 'k1']],
+        })
+      ).rejects.toMatchObject({
+        status: 502,
+        code: 'SHEETS_ERROR',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
 });

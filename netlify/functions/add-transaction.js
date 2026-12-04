@@ -9,7 +9,9 @@ import {
   findByIdempotencyKey,
   buildRowValues,
   toTransactionDTO,
+  getRowCount,
 } from './utils/ledgerCore.js';
+import { ledgerLimitState } from '../../shared/limits.js';
 import { calculateBalance } from '../../shared/money.js';
 import { validateTransactionInput } from '../../shared/validation.js';
 
@@ -99,6 +101,10 @@ export default createHandler({ methods: ['POST'] }, async ({ request, accessToke
       });
     }
     throw new HttpError(409, 'IDEMPOTENCY_CONFLICT', 'Idempotency key already used with different payload');
+  }
+
+  if (ledgerLimitState(getRowCount(rows)).full) {
+    throw new HttpError(409, 'LEDGER_FULL', 'Ledger is full. New entries are blocked.');
   }
 
   // 7. Compute new balance

@@ -4,6 +4,7 @@ import { readFrom, appendRows } from '../../netlify/functions/utils/googleSheets
 import { resolveLedger } from '../../netlify/functions/utils/googleDrive.js';
 import { resetConfigForTests } from '../../netlify/functions/utils/config.js';
 import { encryptSession } from '../../netlify/functions/utils/session.js';
+import { LEDGER_SOFT_LIMIT_ROWS } from '../../shared/limits.js';
 
 vi.mock('../../netlify/functions/utils/googleSheets.js', () => ({
   readFrom: vi.fn(),
@@ -351,6 +352,48 @@ describe('POST /api/import-transactions endpoint', () => {
     expect(response.status).toBe(409);
     const body = await response.json();
     expect(body.error.code).toBe('LEDGER_CHANGED');
+    expect(appendRows).not.toHaveBeenCalled();
+  });
+
+  it('8. LEDGER_FULL (409) blocks new chunk when afterRow - 2 >= LEDGER_SOFT_LIMIT_ROWS (5000)', async () => {
+    const fullAfterRow = LEDGER_SOFT_LIMIT_ROWS + 2;
+    readFrom.mockResolvedValueOnce([
+      {
+        rowNumber: fullAfterRow,
+        id: 'tx-5000',
+        date: '2026-02-01',
+        previousBalancePaise: 100000,
+        deductionPaise: 0,
+        additionPaise: 0,
+        newBalancePaise: 100000,
+        description: 'Row 5000',
+        createdAt: '2026-02-01T10:00:00.000Z',
+        idempotencyKey: 'existing-key-5000',
+        isOpening: false,
+      },
+    ]);
+
+    const request = new Request('http://localhost:8888/api/import-transactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'ledger-app',
+        Cookie: makeSessionCookie(),
+      },
+      body: JSON.stringify({
+        batchId: BATCH_ID,
+        startIndex: 0,
+        afterRow: fullAfterRow,
+        rows: [
+          { date: '2026-02-01', deductionPaise: 20000, additionPaise: 0, description: 'Groceries' },
+        ],
+      }),
+    });
+
+    const response = await importTransactionsHandler(request, {});
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body.error.code).toBe('LEDGER_FULL');
     expect(appendRows).not.toHaveBeenCalled();
   });
 });

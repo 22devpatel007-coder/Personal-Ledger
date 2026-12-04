@@ -4,9 +4,10 @@ vi.mock('./googleSheets.js', () => ({
   initializeLedgerSheet: vi.fn(),
 }));
 
-import { findLedgerSheet, createLedgerFile, resolveLedger } from './googleDrive.js';
+import { listLedgers, findLedgerSheet, createLedgerFile, resolveLedger } from './googleDrive.js';
 import { initializeLedgerSheet } from './googleSheets.js';
 import { HttpError } from './http.js';
+import { MAX_LEDGERS } from '../../../shared/limits.js';
 
 describe('googleDrive', () => {
   const config = { sheetName: 'Transactions' };
@@ -26,6 +27,54 @@ describe('googleDrive', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     consoleErrorSpy.mockRestore();
+  });
+
+  describe('listLedgers', () => {
+    it('queries Drive with expected params and normalizes missing name/createdTime', async () => {
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          files: [
+            { id: 'id-1', name: 'Personal Ledger', createdTime: '2026-01-01T00:00:00.000Z' },
+            { id: 'id-2' },
+          ],
+        }),
+      });
+
+      const ledgers = await listLedgers(accessToken);
+
+      expect(ledgers).toEqual([
+        { id: 'id-1', name: 'Personal Ledger', createdTime: '2026-01-01T00:00:00.000Z' },
+        { id: 'id-2', name: 'Personal Ledger', createdTime: '' },
+      ]);
+
+      const [calledUrl, calledInit] = fetchMock.mock.calls[0];
+      const parsed = new URL(calledUrl);
+      expect(parsed.searchParams.get('orderBy')).toBe('createdTime');
+      expect(parsed.searchParams.get('pageSize')).toBe(String(MAX_LEDGERS + 1));
+      expect(parsed.searchParams.get('fields')).toBe('files(id,name,createdTime)');
+      expect(calledInit.method).toBe('GET');
+    });
+
+    it('caps returned ledgers at MAX_LEDGERS (20) when 21 files are returned', async () => {
+      const files = Array.from({ length: MAX_LEDGERS + 1 }, (_, i) => ({
+        id: `ledger-${i + 1}`,
+        name: `Ledger ${i + 1}`,
+        createdTime: `2026-01-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`,
+      }));
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ files }),
+      });
+
+      const ledgers = await listLedgers(accessToken);
+
+      expect(ledgers).toHaveLength(MAX_LEDGERS);
+      expect(ledgers[0].id).toBe('ledger-1');
+      expect(ledgers[MAX_LEDGERS - 1].id).toBe(`ledger-${MAX_LEDGERS}`);
+    });
   });
 
   describe('findLedgerSheet', () => {
@@ -185,39 +234,59 @@ describe('googleDrive', () => {
   });
 
   describe('resolveLedger', () => {
-    it('create:false returns spreadsheetId and sidChanged:true when session.sid differs', async () => {
+    it('create:false returns oldest ledger and sidChanged:true when session.sid is not in list', async () => {
       fetchMock.mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: async () => ({ files: [{ id: 'drive-sheet-1' }] }),
+        json: async () => ({
+          files: [
+            { id: 'drive-sheet-1', name: 'Personal Ledger', createdTime: '2026-01-01T00:00:00.000Z' },
+            { id: 'drive-sheet-2', name: 'Business', createdTime: '2026-02-01T00:00:00.000Z' },
+          ],
+        }),
       });
 
-      const result = await resolveLedger(config, { sid: 'old-sid' }, accessToken, { create: false });
+      const result = await resolveLedger(config, { sid: 'stale-sid' }, accessToken, { create: false });
 
       expect(result).toEqual({
         spreadsheetId: 'drive-sheet-1',
+        name: 'Personal Ledger',
         sidChanged: true,
+        ledgers: [
+          { id: 'drive-sheet-1', name: 'Personal Ledger', createdTime: '2026-01-01T00:00:00.000Z' },
+          { id: 'drive-sheet-2', name: 'Business', createdTime: '2026-02-01T00:00:00.000Z' },
+        ],
       });
       expect(initializeLedgerSheet).not.toHaveBeenCalled();
     });
 
-    it('create:false returns sidChanged:false when session.sid already matches', async () => {
+    it('create:false returns matching ledger and sidChanged:false when session.sid is in list', async () => {
       fetchMock.mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: async () => ({ files: [{ id: 'drive-sheet-1' }] }),
+        json: async () => ({
+          files: [
+            { id: 'drive-sheet-1', name: 'Personal Ledger', createdTime: '2026-01-01T00:00:00.000Z' },
+            { id: 'drive-sheet-2', name: 'Business', createdTime: '2026-02-01T00:00:00.000Z' },
+          ],
+        }),
       });
 
       const result = await resolveLedger(
         config,
-        { sid: 'drive-sheet-1' },
+        { sid: 'drive-sheet-2' },
         accessToken,
         { create: false }
       );
 
       expect(result).toEqual({
-        spreadsheetId: 'drive-sheet-1',
+        spreadsheetId: 'drive-sheet-2',
+        name: 'Business',
         sidChanged: false,
+        ledgers: [
+          { id: 'drive-sheet-1', name: 'Personal Ledger', createdTime: '2026-01-01T00:00:00.000Z' },
+          { id: 'drive-sheet-2', name: 'Business', createdTime: '2026-02-01T00:00:00.000Z' },
+        ],
       });
     });
 
@@ -263,7 +332,9 @@ describe('googleDrive', () => {
 
       expect(result).toEqual({
         spreadsheetId: 'existing-sheet-1',
+        name: 'Personal Ledger',
         sidChanged: true,
+        ledgers: [{ id: 'existing-sheet-1', name: 'Personal Ledger', createdTime: '' }],
       });
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(initializeLedgerSheet).toHaveBeenCalledTimes(1);
@@ -298,6 +369,7 @@ describe('googleDrive', () => {
 
       expect(result).toEqual({
         spreadsheetId: 'new-sheet-99',
+        name: 'Personal Ledger',
         sidChanged: true,
       });
       expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -309,6 +381,93 @@ describe('googleDrive', () => {
         12345,
         accessToken
       );
+    });
+
+    it('create:true with custom name creates named ledger and reuses same-named ledger without creating a second file', async () => {
+      fetchMock
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            files: [{ id: 'personal-1', name: 'Personal Ledger', createdTime: '2026-01-01T00:00:00.000Z' }],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({ id: 'business-1' }),
+        });
+      initializeLedgerSheet.mockResolvedValueOnce(undefined);
+
+      const created = await resolveLedger(
+        config,
+        { sid: 'personal-1' },
+        accessToken,
+        { create: true, openingPaise: 25000, name: 'Business' }
+      );
+
+      expect(created).toEqual({
+        spreadsheetId: 'business-1',
+        name: 'Business',
+        sidChanged: true,
+      });
+      expect(JSON.parse(fetchMock.mock.calls[1][1].body).name).toBe('Business');
+
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          files: [
+            { id: 'personal-1', name: 'Personal Ledger', createdTime: '2026-01-01T00:00:00.000Z' },
+            { id: 'business-1', name: 'Business', createdTime: '2026-02-01T00:00:00.000Z' },
+          ],
+        }),
+      });
+      initializeLedgerSheet.mockResolvedValueOnce(undefined);
+
+      const reused = await resolveLedger(
+        config,
+        { sid: 'business-1' },
+        accessToken,
+        { create: true, openingPaise: 25000, name: 'Business' }
+      );
+
+      expect(reused).toEqual({
+        spreadsheetId: 'business-1',
+        name: 'Business',
+        sidChanged: false,
+        ledgers: [
+          { id: 'personal-1', name: 'Personal Ledger', createdTime: '2026-01-01T00:00:00.000Z' },
+          { id: 'business-1', name: 'Business', createdTime: '2026-02-01T00:00:00.000Z' },
+        ],
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(initializeLedgerSheet).toHaveBeenCalledTimes(2);
+    });
+
+    it('create:true throws 409 LEDGER_LIMIT when MAX_LEDGERS (20) ledgers already exist', async () => {
+      const files = Array.from({ length: MAX_LEDGERS }, (_, i) => ({
+        id: `ledger-${i + 1}`,
+        name: `Ledger ${i + 1}`,
+        createdTime: `2026-01-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`,
+      }));
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ files }),
+      });
+
+      await expect(
+        resolveLedger(config, { sid: 'ledger-1' }, accessToken, {
+          create: true,
+          name: 'New Ledger 21',
+        })
+      ).rejects.toMatchObject({
+        status: 409,
+        code: 'LEDGER_LIMIT',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(initializeLedgerSheet).not.toHaveBeenCalled();
     });
   });
 });

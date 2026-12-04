@@ -1,6 +1,6 @@
-# Personal Ledger Calculator (v2 — Google Sign-In)
+# Personal Ledger Calculator (v3 — Google Sign-In)
 
-A personal running-balance ledger PWA where each user signs in with Google and the app automatically creates and manages a `Personal Ledger` spreadsheet in the user's own Google Drive.
+A personal running-balance ledger PWA where each user signs in with Google and the app automatically creates and manages `Personal Ledger` spreadsheets in the user's own Google Drive.
 
 ## Requirements
 
@@ -46,6 +46,13 @@ Available scripts:
 - `npm run icons` — Regenerate PNG icons in `public/icons/` from SVG
 - `node scripts/smoke-test.mjs <baseUrl> <ledger_session_cookie_value>` — Run end-to-end API smoke test
 
+## Features (v3)
+
+- **Edit & delete transactions**: Edit or delete any transaction row from the history table; all later `Previous` and `New Balance` values are automatically recalculated. The opening balance row cannot be edited or deleted, and deletion is permanent.
+- **CSV export**: Click **Download CSV** in Quick Actions to export the active ledger with re-importable columns (`Date`, `Description`, `Deduction`, `Addition`, `Balance`). Works even when a ledger has reached its size limit.
+- **Multiple ledgers**: Manage up to 20 ledgers per Google account using the switcher in the header and the **+ New ledger** flow. Rename or delete ledgers directly in Google Drive.
+- **Size limits & rollover**: At 80% capacity, a warning banner advises you to **Download CSV and start a new ledger with current balance as opening balance**. At 100% capacity, new entries and CSV imports are blocked (editing, deleting, and exporting remain available).
+
 ## CSV Import Guide (Migrating Existing Data)
 
 1. In your existing sheet, export as CSV (`File -> Download -> Comma Separated Values (.csv)`).
@@ -70,6 +77,8 @@ Available scripts:
 
 ## Known Limitations
 
-- **Single-writer assumption**: Two simultaneous writes by the same user from different devices could interleave; the integrity check detects mismatches on the next read and disables saving until repaired.
+- **Single-writer assumption**: Two simultaneous writes by the same user from different devices can interleave; the integrity check detects mismatches on the next read and disables saving until repaired.
+- **Large-ledger edits**: Editing or deleting very old rows in a large ledger rewrites all subsequent rows and can hit `EDIT_TOO_LARGE`.
+- **Permanent deletes**: Deleting a transaction cannot be undone in the app; use Google Sheets **Version History** to recover deleted rows.
 - **PDF export**: Best-effort export (5.5 MB limit). For very large ledgers, open the Google Sheet directly and use `File -> Download -> PDF`.
 - **Netlify deploy previews**: OAuth redirect URIs are only registered for `localhost:8888` and the production URL.

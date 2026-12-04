@@ -5,6 +5,8 @@ import {
   parseRows,
   getCurrentBalance,
   getLastRow,
+  getRowCount,
+  buildTailValues,
   computeSummary,
   checkIntegrity,
   findByIdempotencyKey,
@@ -531,6 +533,86 @@ describe('ledgerCore', () => {
 
       const ignoredBeforeRow = paginate(sampleRows, { limit: 2, beforeRow: 0 });
       expect(ignoredBeforeRow.transactions.map(tx => tx.rowNumber)).toEqual([6, 5]);
+    });
+  });
+
+  describe('getRowCount', () => {
+    it('returns 0 for empty array or non-array inputs', () => {
+      expect(getRowCount([])).toBe(0);
+      expect(getRowCount(null)).toBe(0);
+      expect(getRowCount(undefined)).toBe(0);
+    });
+
+    it('returns 0 for opening-only array', () => {
+      expect(getRowCount([{ rowNumber: 2, id: OPENING_ID, isOpening: true }])).toBe(0);
+      expect(getRowCount([{ rowNumber: 2, id: OPENING_ID, isOpening: false }])).toBe(0);
+    });
+
+    it('returns count of transaction rows excluding opening', () => {
+      const rows = [
+        { rowNumber: 2, id: OPENING_ID, isOpening: true },
+        { rowNumber: 3, id: 'tx-1', isOpening: false },
+        { rowNumber: 4, id: 'tx-2', isOpening: false },
+        { rowNumber: 5, id: 'tx-3', isOpening: false },
+      ];
+      expect(getRowCount(rows)).toBe(3);
+    });
+  });
+
+  describe('buildTailValues', () => {
+    const rows = [
+      {
+        rowNumber: 2,
+        id: OPENING_ID,
+        date: '2026-02-01',
+        previousBalancePaise: 0,
+        deductionPaise: 0,
+        additionPaise: 0,
+        newBalancePaise: 100000,
+        description: 'Opening',
+        createdAt: '2026-02-01T00:00:00.000Z',
+        idempotencyKey: '',
+        isOpening: true,
+      },
+      {
+        rowNumber: 3,
+        id: 'tx-1',
+        date: '2026-02-02',
+        previousBalancePaise: 100000,
+        deductionPaise: 20000,
+        additionPaise: 0,
+        newBalancePaise: 80000,
+        description: 'First',
+        createdAt: '2026-02-02T10:00:00.000Z',
+        idempotencyKey: 'idem-1',
+        isOpening: false,
+      },
+      {
+        rowNumber: 4,
+        id: 'tx-2',
+        date: '2026-02-03',
+        previousBalancePaise: 80000,
+        deductionPaise: 0,
+        additionPaise: 50000,
+        newBalancePaise: 130000,
+        description: 'Second',
+        createdAt: '2026-02-03T10:00:00.000Z',
+        idempotencyKey: 'idem-2',
+        isOpening: false,
+      },
+    ];
+
+    it('converts rows from firstChangedRow onward into buildRowValues-formatted arrays', () => {
+      expect(buildTailValues(rows, 3)).toEqual([
+        buildRowValues(rows[1]),
+        buildRowValues(rows[2]),
+      ]);
+      expect(buildTailValues(rows, 4)).toEqual([buildRowValues(rows[2])]);
+    });
+
+    it('returns [] when firstChangedRow is past the last row', () => {
+      expect(buildTailValues(rows, 5)).toEqual([]);
+      expect(buildTailValues([], 2)).toEqual([]);
     });
   });
 });
