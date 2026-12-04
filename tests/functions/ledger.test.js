@@ -378,4 +378,302 @@ describe('GET /api/ledger endpoint', () => {
       full: false,
     });
   });
+
+  it('returns filter: null and matchCount equal to sampleRows.length when no filter params are provided', async () => {
+    readLedgerRows.mockResolvedValueOnce(sampleRows);
+
+    const request = new Request('http://localhost:8888/api/ledger', {
+      method: 'GET',
+      headers: { Cookie: buildSessionCookie() },
+    });
+    const response = await ledgerHandler(request, { ip: '127.0.0.1' });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.filter).toBeNull();
+    expect(body.matchCount).toBe(sampleRows.length);
+  });
+
+  it('filters transactions by exact date when ?date= is provided', async () => {
+    readLedgerRows.mockResolvedValueOnce(sampleRows);
+
+    const request = new Request('http://localhost:8888/api/ledger?date=2026-01-05', {
+      method: 'GET',
+      headers: { Cookie: buildSessionCookie() },
+    });
+    const response = await ledgerHandler(request, { ip: '127.0.0.1' });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.filter).toEqual({ date: '2026-01-05', q: null });
+    expect(body.matchCount).toBe(1);
+    expect(body.transactions).toHaveLength(1);
+    expect(body.transactions[0].id).toBe('tx-1');
+  });
+
+  it('filters transactions by case-insensitive substring ?q= on description', async () => {
+    readLedgerRows.mockResolvedValueOnce(sampleRows);
+
+    const request = new Request('http://localhost:8888/api/ledger?q=OCER', {
+      method: 'GET',
+      headers: { Cookie: buildSessionCookie() },
+    });
+    const response = await ledgerHandler(request, { ip: '127.0.0.1' });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.filter).toEqual({ date: null, q: 'OCER' });
+    expect(body.matchCount).toBe(1);
+    expect(body.transactions.map((tx) => tx.id)).toEqual(['tx-1']);
+  });
+
+  it('applies date and q as an AND filter', async () => {
+    const rows = [
+      ...sampleRows,
+      {
+        rowNumber: 5,
+        id: 'tx-3',
+        date: '2026-01-05',
+        previousBalancePaise: 1030000,
+        deductionPaise: 5000,
+        additionPaise: 0,
+        newBalancePaise: 1025000,
+        description: 'Coffee',
+        createdAt: '2026-01-05T14:00:00.000Z',
+        idempotencyKey: 'idemp-3',
+        isOpening: false,
+      },
+    ];
+    readLedgerRows.mockResolvedValueOnce(rows);
+
+    const request = new Request('http://localhost:8888/api/ledger?date=2026-01-05&q=coffee', {
+      method: 'GET',
+      headers: { Cookie: buildSessionCookie() },
+    });
+    const response = await ledgerHandler(request, { ip: '127.0.0.1' });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.filter).toEqual({ date: '2026-01-05', q: 'coffee' });
+    expect(body.matchCount).toBe(1);
+    expect(body.transactions.map((tx) => tx.id)).toEqual(['tx-3']);
+  });
+
+  it('paginates filtered results with ?beforeRow= without repeating rows and reports total matchCount', async () => {
+    const rows = [
+      sampleRows[0],
+      {
+        rowNumber: 3,
+        id: 'tx-c1',
+        date: '2026-01-05',
+        previousBalancePaise: 1000000,
+        deductionPaise: 1000,
+        additionPaise: 0,
+        newBalancePaise: 999000,
+        description: 'Morning Coffee',
+        createdAt: '2026-01-05T08:00:00.000Z',
+        idempotencyKey: 'idemp-c1',
+        isOpening: false,
+      },
+      {
+        rowNumber: 4,
+        id: 'tx-other',
+        date: '2026-01-06',
+        previousBalancePaise: 999000,
+        deductionPaise: 2000,
+        additionPaise: 0,
+        newBalancePaise: 997000,
+        description: 'Groceries',
+        createdAt: '2026-01-06T09:00:00.000Z',
+        idempotencyKey: 'idemp-other',
+        isOpening: false,
+      },
+      {
+        rowNumber: 5,
+        id: 'tx-c2',
+        date: '2026-01-07',
+        previousBalancePaise: 997000,
+        deductionPaise: 1500,
+        additionPaise: 0,
+        newBalancePaise: 995500,
+        description: 'Iced Coffee',
+        createdAt: '2026-01-07T10:00:00.000Z',
+        idempotencyKey: 'idemp-c2',
+        isOpening: false,
+      },
+      {
+        rowNumber: 6,
+        id: 'tx-c3',
+        date: '2026-01-08',
+        previousBalancePaise: 995500,
+        deductionPaise: 2500,
+        additionPaise: 0,
+        newBalancePaise: 993000,
+        description: 'Espresso Coffee',
+        createdAt: '2026-01-08T11:00:00.000Z',
+        idempotencyKey: 'idemp-c3',
+        isOpening: false,
+      },
+    ];
+    readLedgerRows.mockResolvedValue(rows);
+
+    const page1Res = await ledgerHandler(
+      new Request('http://localhost:8888/api/ledger?q=coffee&limit=2', {
+        method: 'GET',
+        headers: { Cookie: buildSessionCookie() },
+      }),
+      { ip: '127.0.0.1' }
+    );
+    expect(page1Res.status).toBe(200);
+    const page1 = await page1Res.json();
+    expect(page1.matchCount).toBe(3);
+    expect(page1.transactions.map((tx) => tx.rowNumber)).toEqual([6, 5]);
+    expect(page1.pageInfo).toEqual({ hasMore: true, nextBeforeRow: 5 });
+
+    const page2Res = await ledgerHandler(
+      new Request(
+        `http://localhost:8888/api/ledger?q=coffee&beforeRow=${page1.pageInfo.nextBeforeRow}&limit=2`,
+        {
+          method: 'GET',
+          headers: { Cookie: buildSessionCookie() },
+        }
+      ),
+      { ip: '127.0.0.1' }
+    );
+    expect(page2Res.status).toBe(200);
+    const page2 = await page2Res.json();
+    expect(page2).toEqual({
+      success: true,
+      transactions: [
+        {
+          rowNumber: 3,
+          id: 'tx-c1',
+          date: '2026-01-05',
+          previousBalancePaise: 1000000,
+          deductionPaise: 1000,
+          additionPaise: 0,
+          newBalancePaise: 999000,
+          description: 'Morning Coffee',
+          createdAt: '2026-01-05T08:00:00.000Z',
+          isOpening: false,
+        },
+      ],
+      pageInfo: { hasMore: false, nextBeforeRow: null },
+    });
+
+    const seenRows = [...page1.transactions, ...page2.transactions].map((tx) => tx.rowNumber);
+    expect(new Set(seenRows).size).toBe(seenRows.length);
+  });
+
+  it('returns 400 VALIDATION_ERROR without calling Google APIs for invalid date', async () => {
+    const request = new Request('http://localhost:8888/api/ledger?date=2026-02-30', {
+      method: 'GET',
+      headers: { Cookie: buildSessionCookie() },
+    });
+    const response = await ledgerHandler(request, { ip: '127.0.0.1' });
+
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body).toEqual({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Validation failed',
+        fields: [{ field: 'date', message: 'Enter a valid date' }],
+      },
+    });
+    expect(JSON.stringify(body)).not.toContain('2026-02-30');
+    expect(readLedgerRows).not.toHaveBeenCalled();
+    expect(resolveLedger).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 VALIDATION_ERROR without calling Google APIs for invalid q (51 chars or control char)', async () => {
+    const longQ = 'a'.repeat(51);
+    const resLong = await ledgerHandler(
+      new Request(`http://localhost:8888/api/ledger?q=${longQ}`, {
+        method: 'GET',
+        headers: { Cookie: buildSessionCookie() },
+      }),
+      { ip: '127.0.0.1' }
+    );
+    expect(resLong.status).toBe(400);
+    const bodyLong = await resLong.json();
+    expect(bodyLong).toEqual({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Validation failed',
+        fields: [{ field: 'q', message: 'Search text must be 1 to 50 characters' }],
+      },
+    });
+    expect(JSON.stringify(bodyLong)).not.toContain(longQ);
+
+    const ctrlQ = 'abc\x00def';
+    const resCtrl = await ledgerHandler(
+      new Request(`http://localhost:8888/api/ledger?q=${encodeURIComponent(ctrlQ)}`, {
+        method: 'GET',
+        headers: { Cookie: buildSessionCookie() },
+      }),
+      { ip: '127.0.0.1' }
+    );
+    expect(resCtrl.status).toBe(400);
+    const bodyCtrl = await resCtrl.json();
+    expect(bodyCtrl).toEqual({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Validation failed',
+        fields: [{ field: 'q', message: 'Search text must be 1 to 50 characters' }],
+      },
+    });
+    expect(JSON.stringify(bodyCtrl)).not.toContain('abc');
+
+    expect(readLedgerRows).not.toHaveBeenCalled();
+    expect(resolveLedger).not.toHaveBeenCalled();
+  });
+
+  it('keeps summary, currentBalancePaise, lastRow, and limits identical with and without filter', async () => {
+    readLedgerRows.mockResolvedValue(sampleRows);
+
+    const unfilteredRes = await ledgerHandler(
+      new Request('http://localhost:8888/api/ledger', {
+        method: 'GET',
+        headers: { Cookie: buildSessionCookie() },
+      }),
+      { ip: '127.0.0.1' }
+    );
+    const unfiltered = await unfilteredRes.json();
+
+    const filteredRes = await ledgerHandler(
+      new Request('http://localhost:8888/api/ledger?date=2026-01-05&q=groceries', {
+        method: 'GET',
+        headers: { Cookie: buildSessionCookie() },
+      }),
+      { ip: '127.0.0.1' }
+    );
+    const filtered = await filteredRes.json();
+
+    expect(filtered.summary).toEqual(unfiltered.summary);
+    expect(filtered.currentBalancePaise).toBe(unfiltered.currentBalancePaise);
+    expect(filtered.lastRow).toBe(unfiltered.lastRow);
+    expect(filtered.limits).toEqual(unfiltered.limits);
+  });
+
+  it('returns 200 with empty transactions and matchCount 0 when no rows match filter', async () => {
+    readLedgerRows.mockResolvedValueOnce(sampleRows);
+
+    const request = new Request('http://localhost:8888/api/ledger?q=nonexistent-item', {
+      method: 'GET',
+      headers: { Cookie: buildSessionCookie() },
+    });
+    const response = await ledgerHandler(request, { ip: '127.0.0.1' });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.success).toBe(true);
+    expect(body.transactions).toEqual([]);
+    expect(body.matchCount).toBe(0);
+    expect(body.filter).toEqual({ date: null, q: 'nonexistent-item' });
+    expect(body.pageInfo).toEqual({ hasMore: false, nextBeforeRow: null });
+  });
 });

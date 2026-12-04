@@ -18,9 +18,12 @@ import BalanceCard from './components/BalanceCard.jsx';
 import TransactionForm from './components/TransactionForm.jsx';
 import SummaryCard from './components/SummaryCard.jsx';
 import TransactionHistory from './components/TransactionHistory.jsx';
+import HistorySearch from './components/HistorySearch.jsx';
 import QuickActions from './components/QuickActions.jsx';
 import InstallButton from './components/InstallButton.jsx';
 import Toast from './components/Toast.jsx';
+
+const VISIBLE_STEP = 3;
 
 function LimitBanner({ limits }) {
   if (!limits || (!limits.warn && !limits.full)) {
@@ -51,6 +54,7 @@ export default function App() {
     limits,
     ledgers,
     activeLedgerId,
+    filter,
     status,
     error,
     saving,
@@ -60,6 +64,8 @@ export default function App() {
     lastSyncedAt,
     refresh,
     loadMore,
+    setFilter,
+    clearFilter,
     setup,
     save,
     update,
@@ -77,6 +83,11 @@ export default function App() {
   const [setupError, setSetupError] = useState(null);
   const [showImport, setShowImport] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
+  const [visibleCount, setVisibleCount] = useState(VISIBLE_STEP);
+
+  useEffect(() => {
+    setVisibleCount(VISIBLE_STEP);
+  }, [filter, data?.fetchedAt]);
 
   const statusRef = useRef(status);
   statusRef.current = status;
@@ -334,6 +345,22 @@ export default function App() {
   const isLedgerFull = Boolean(limits?.full);
   const formDisabled = isOffline || integrityFailed || isLedgerFull;
   const canEdit = status === 'ready' && !isOffline && !integrityFailed;
+  const isFiltered = Boolean(filter?.date || filter?.q);
+  const loadedCount = Array.isArray(data?.transactions) ? data.transactions.length : 0;
+  const hasMoreToShow = visibleCount < loadedCount || Boolean(data?.pageInfo?.hasMore);
+
+  const handleShowMore = async () => {
+    if (visibleCount < loadedCount) {
+      setVisibleCount((c) => c + VISIBLE_STEP);
+      return;
+    }
+    if (data?.pageInfo?.hasMore) {
+      const res = await loadMore();
+      if (res) {
+        setVisibleCount((c) => c + VISIBLE_STEP);
+      }
+    }
+  };
 
   return (
     <div className="container">
@@ -489,11 +516,30 @@ export default function App() {
                   summary={data.summary}
                   balancePaise={data.currentBalancePaise}
                 />
+                <HistorySearch
+                  filter={filter}
+                  onChange={(next) => {
+                    if (!saving && !editingTx) {
+                      setFilter(next);
+                    }
+                  }}
+                  onClear={() => {
+                    if (!saving && !editingTx) {
+                      clearFilter();
+                    }
+                  }}
+                  disabled={isOffline || saving || Boolean(editingTx)}
+                  matchCount={data?.matchCount ?? null}
+                />
                 <TransactionHistory
                   transactions={data.transactions}
                   hasMore={data.pageInfo?.hasMore}
                   loadingMore={loadingMore}
                   onLoadMore={loadMore}
+                  visibleCount={visibleCount}
+                  hasMoreToShow={hasMoreToShow}
+                  onShowMore={handleShowMore}
+                  isFiltered={isFiltered}
                   canEdit={canEdit}
                   onEdit={(tx) => setEditingTx(tx)}
                   onDelete={(tx) => setEditingTx(tx)}

@@ -46,6 +46,11 @@ Available scripts:
 - `npm run icons` — Regenerate PNG icons in `public/icons/` from SVG
 - `node scripts/smoke-test.mjs <baseUrl> <ledger_session_cookie_value>` — Run end-to-end API smoke test
 
+## Features (v4)
+
+- **History search**: Filter transactions across the entire ledger by exact date (`YYYY-MM-DD`) and/or case-insensitive description text (plain text match). Search controls are disabled while offline.
+- **Show more paging**: Transaction history initially displays 3 rows and reveals 3 more rows per **Show more** tap, fetching older rows from the server when needed.
+
 ## Features (v3)
 
 - **Edit & delete transactions**: Edit or delete any transaction row from the history table; all later `Previous` and `New Balance` values are automatically recalculated. The opening balance row cannot be edited or deleted, and deletion is permanent.
@@ -82,3 +87,6 @@ Available scripts:
 - **Permanent deletes**: Deleting a transaction cannot be undone in the app; use Google Sheets **Version History** to recover deleted rows.
 - **PDF export**: Best-effort export (5.5 MB limit). For very large ledgers, open the Google Sheet directly and use `File -> Download -> PDF`.
 - **Netlify deploy previews**: OAuth redirect URIs are only registered for `localhost:8888` and the production URL.
+- **History search URL**: Search text travels in the `GET` request URL and can appear in Netlify request logs (it is never logged by the app); do not search for secrets.
+- **Exact-day date search**: Date search matches an exact day only (no date range or month filter).
+- **Full-sheet reads**: The server still reads the whole sheet on each request; very large ledgers follow the existing limits and warnings.

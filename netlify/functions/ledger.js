@@ -1,4 +1,5 @@
 import { ledgerLimitState } from '../../shared/limits.js';
+import { filterRows, parseHistoryFilter } from '../../shared/ledgerFilter.js';
 import { createHandler } from './utils/handler.js';
 import { HttpError, jsonResponse } from './utils/http.js';
 import { resolveLedger } from './utils/googleDrive.js';
@@ -59,6 +60,12 @@ async function resolveAndReadLedger(config, session, accessToken, setSessionSid)
 export default createHandler(
   { methods: ['GET'] },
   async ({ request, user, accessToken, session, config, setSessionSid }) => {
+    const { searchParams } = new URL(request.url);
+    const filterResult = parseHistoryFilter(searchParams);
+    if (!filterResult.ok) {
+      throw new HttpError(400, 'VALIDATION_ERROR', 'Validation failed', filterResult.errors);
+    }
+
     const { spreadsheetId, rows, invalidError } = await resolveAndReadLedger(
       config,
       session,
@@ -77,7 +84,6 @@ export default createHandler(
       });
     }
 
-    const { searchParams } = new URL(request.url);
     const rawLimit = searchParams.get('limit');
     const parsedLimit = rawLimit !== null && rawLimit.trim() !== '' ? Number(rawLimit) : NaN;
     const limit = Number.isFinite(parsedLimit)
@@ -93,7 +99,10 @@ export default createHandler(
       }
     }
 
-    const { transactions, pageInfo } = paginate(rows, { limit, beforeRow });
+    const filterValue = filterResult.value;
+    const hasFilter = Boolean(filterValue.date || filterValue.q);
+    const filteredRows = hasFilter ? filterRows(rows, filterValue) : rows;
+    const { transactions, pageInfo } = paginate(filteredRows, { limit, beforeRow });
 
     if (beforeRow !== null) {
       return jsonResponse(200, {
@@ -124,6 +133,8 @@ export default createHandler(
       pageInfo,
       integrity,
       limits,
+      filter: hasFilter ? filterValue : null,
+      matchCount: filteredRows.length,
       sheetUrl,
       fetchedAt,
     });

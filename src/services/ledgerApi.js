@@ -141,12 +141,19 @@ async function request(path, options = {}) {
   }
 }
 
-export async function fetchLedger({ limit = 50, beforeRow = null } = {}) {
-  let url = `/api/ledger?limit=${encodeURIComponent(limit)}`;
+export async function fetchLedger({ limit = 50, beforeRow = null, date = null, q = null } = {}) {
+  const params = new URLSearchParams();
+  params.set('limit', String(limit));
   if (beforeRow != null) {
-    url += `&beforeRow=${encodeURIComponent(beforeRow)}`;
+    params.set('beforeRow', String(beforeRow));
   }
-  return request(url);
+  if (typeof date === 'string' && date.trim() !== '') {
+    params.set('date', date.trim());
+  }
+  if (typeof q === 'string' && q.trim() !== '') {
+    params.set('q', q.trim());
+  }
+  return request(`/api/ledger?${params.toString()}`);
 }
 
 export async function setupLedger(openingPaise, name) {

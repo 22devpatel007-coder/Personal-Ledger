@@ -3,6 +3,10 @@ import './TransactionHistory.css';
 
 export default function TransactionHistory({
   transactions,
+  visibleCount,
+  onShowMore,
+  hasMoreToShow = false,
+  isFiltered = false,
   hasMore = false,
   loadingMore = false,
   onLoadMore,
@@ -13,10 +17,20 @@ export default function TransactionHistory({
   if (!transactions || transactions.length === 0) {
     return (
       <div className="card tx-history">
-        <div className="tx-empty">No transactions yet</div>
+        <div className="tx-empty">
+          {isFiltered ? 'No transactions found' : 'No transactions yet'}
+        </div>
       </div>
     );
   }
+
+  const visibleTransactions = Number.isInteger(visibleCount) && visibleCount > 0
+    ? transactions.slice(0, visibleCount)
+    : transactions;
+
+  const showMoreHandler = typeof onShowMore === 'function' ? onShowMore : onLoadMore;
+  const canShowMore = (hasMoreToShow && typeof onShowMore === 'function')
+    || (!hasMoreToShow && hasMore && typeof onLoadMore === 'function');
 
   const showActions = Boolean(
     canEdit && (typeof onEdit === 'function' || typeof onDelete === 'function'),
@@ -39,7 +53,7 @@ export default function TransactionHistory({
           </tr>
         </thead>
         <tbody>
-          {transactions.map((tx, index) => {
+          {visibleTransactions.map((tx, index) => {
             const isOpening = Boolean(tx.isOpening || tx.id === 'OPENING');
             const description = isOpening
               ? (tx.description || 'Opening Balance')
@@ -140,14 +154,14 @@ export default function TransactionHistory({
           })}
         </tbody>
       </table>
-      {hasMore && (
+      {canShowMore && (
         <button
           type="button"
           className="btn tx-load-more"
           disabled={loadingMore}
-          onClick={onLoadMore}
+          onClick={showMoreHandler}
         >
-          {loadingMore ? 'Loading…' : 'Load more'}
+          {loadingMore ? 'Loading...' : 'Show more'}
         </button>
       )}
     </div>

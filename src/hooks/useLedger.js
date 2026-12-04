@@ -70,6 +70,7 @@ export function useLedger() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [ledgers, setLedgers] = useState([]);
   const [activeLedgerId, setActiveLedgerId] = useState(() => snapshot?.ledgerId || null);
+  const [filter, setFilterState] = useState({ date: '', q: '' });
   const [isOffline, setIsOffline] = useState(() => {
     if (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') {
       return !navigator.onLine;
@@ -81,6 +82,8 @@ export function useLedger() {
 
   const dataRef = useRef(snapshot?.data ?? null);
   const loadingMoreRef = useRef(false);
+  const filterRef = useRef({ date: '', q: '' });
+  const requestIdRef = useRef(0);
 
   const refreshLedgers = useCallback(async (fallbackId = null) => {
     try {
@@ -98,9 +101,23 @@ export function useLedger() {
     }
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (overrideFilter) => {
+    const activeFilter = overrideFilter !== undefined ? overrideFilter : filterRef.current;
+    const reqId = ++requestIdRef.current;
+    const hasFilter = Boolean(
+      (typeof activeFilter?.date === 'string' && activeFilter.date.trim() !== '') ||
+      (typeof activeFilter?.q === 'string' && activeFilter.q.trim() !== '')
+    );
+
     try {
-      const res = await fetchLedger({ limit: 50 });
+      const res = await fetchLedger({
+        limit: 50,
+        date: activeFilter?.date || null,
+        q: activeFilter?.q || null,
+      });
+      if (reqId !== requestIdRef.current) {
+        return;
+      }
       const syncedAt = res?.fetchedAt || new Date().toISOString();
       const sub = getSnapshotSub(res);
       const ledgerId = getLedgerIdFromUrl(res?.sheetUrl);
@@ -113,10 +130,15 @@ export function useLedger() {
       setIsStale(false);
       setStatus('ready');
       setError(null);
-      saveSnapshot(sub, ledgerId, res, syncedAt);
+      if (!hasFilter) {
+        saveSnapshot(sub, ledgerId, res, syncedAt);
+      }
       refreshLedgers(ledgerId);
       return res;
     } catch (err) {
+      if (reqId !== requestIdRef.current) {
+        return;
+      }
       setError(err);
       if (
         err?.status === 401 ||
@@ -155,13 +177,20 @@ export function useLedger() {
     if (!current?.pageInfo?.hasMore || loadingMoreRef.current) {
       return;
     }
+    const activeFilter = filterRef.current;
+    const reqId = requestIdRef.current;
     loadingMoreRef.current = true;
     setLoadingMore(true);
     try {
       const res = await fetchLedger({
         limit: 50,
         beforeRow: current.pageInfo.nextBeforeRow,
+        date: activeFilter?.date || null,
+        q: activeFilter?.q || null,
       });
+      if (reqId !== requestIdRef.current) {
+        return;
+      }
       const prev = dataRef.current || current;
       const merged = {
         ...prev,
@@ -175,12 +204,31 @@ export function useLedger() {
       setData(merged);
       return res;
     } catch (err) {
-      setError(err);
+      if (reqId === requestIdRef.current) {
+        setError(err);
+      }
     } finally {
       loadingMoreRef.current = false;
       setLoadingMore(false);
     }
-  }, [refreshLedgers]);
+  }, []);
+
+  const setFilter = useCallback(
+    (next) => {
+      const normalized = {
+        date: typeof next?.date === 'string' ? next.date : '',
+        q: typeof next?.q === 'string' ? next.q : '',
+      };
+      filterRef.current = normalized;
+      setFilterState(normalized);
+      return refresh(normalized);
+    },
+    [refresh]
+  );
+
+  const clearFilter = useCallback(() => {
+    return setFilter({ date: '', q: '' });
+  }, [setFilter]);
 
   const setup = useCallback(
     async (openingPaise, name) => {
@@ -263,7 +311,10 @@ export function useLedger() {
         setLedgers(res.ledgers);
       }
       setActiveLedgerId(res?.activeId || id);
-      await refresh();
+      const emptyFilter = { date: '', q: '' };
+      filterRef.current = emptyFilter;
+      setFilterState(emptyFilter);
+      await refresh(emptyFilter);
       return res;
     },
     [refresh]
@@ -275,13 +326,16 @@ export function useLedger() {
     } finally {
       clearSnapshot();
       dataRef.current = null;
+      const emptyFilter = { date: '', q: '' };
+      filterRef.current = emptyFilter;
+      setFilterState(emptyFilter);
       setData(null);
       setIsStale(false);
       setLastSyncedAt(null);
       setError(null);
       setStatus('signedOut');
     }
-  }, [refreshLedgers]);
+  }, []);
 
   useEffect(() => {
     refresh();
@@ -311,6 +365,7 @@ export function useLedger() {
     limits: data?.limits ?? null,
     ledgers,
     activeLedgerId,
+    filter,
     status,
     error,
     saving,
@@ -320,6 +375,8 @@ export function useLedger() {
     lastSyncedAt,
     refresh,
     loadMore,
+    setFilter,
+    clearFilter,
     setup,
     save,
     update,
